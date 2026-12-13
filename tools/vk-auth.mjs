@@ -16,7 +16,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ENV_FILE = join(ROOT, ".env.vk");
 const OAUTH_HOST = "https://oauth.vk.ru/";
 const DEPLOY_APP_ID = 6670517;
-const TIMEOUT_MS = 300_000;
+const TIMEOUT_MS = 1_500_000;
 
 function appId() {
   if (!existsSync(ENV_FILE)) {
@@ -58,9 +58,9 @@ async function main() {
     process.exit(1);
   }
 
-  console.log("Откройте ссылку под аккаунтом — владельцем приложения и подтвердите вход:\n");
+  console.log("Откройте ссылку под аккаунтом — владельцем приложения и нажмите «Разрешить»:\n");
   console.log(`  ${OAUTH_HOST}code_auth?stage=check&code=${code}&revoke=1\n`);
-  console.log("Ждём подтверждения…");
+  console.log(`Ждём подтверждения ${Math.round(TIMEOUT_MS / 60000)} мин…`);
 
   const until = Date.now() + TIMEOUT_MS;
   while (Date.now() < until) {

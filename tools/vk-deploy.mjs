@@ -61,7 +61,8 @@ async function serviceToken({ VK_APP_ID, VK_APP_SECRET }) {
 }
 
 async function api(method, token, params = {}) {
-  const q = new URLSearchParams({ ...params, access_token: token, v: VERSION });
+  // cli_version обязателен для методов хостинга: без него VK отвечает 100.
+  const q = new URLSearchParams({ ...params, cli_version: "2", access_token: token, v: VERSION });
   const r = await fetch(`${API_HOST}${method}?${q}`);
   return r.json();
 }
@@ -74,7 +75,10 @@ async function api(method, token, params = {}) {
 async function probeHosting(appId, token, environment) {
   const res = await api("apps.getGoHostingUploadServer", token, { app_id: appId, environment });
   if (res.error) return { ok: false, error: res.error };
-  return { ok: true, host: String(res.upload_url || "").split("?")[0] };
+  const url = res.response?.upload_url || res.upload_url;
+  if (!url) return { ok: false, error: { error_code: 0, error_msg: `пустой ответ: ${JSON.stringify(res).slice(0, 120)}` } };
+  // В upload_url зашит JWT-ключ загрузки — наружу отдаём только хост.
+  return { ok: true, host: new URL(url).host };
 }
 
 async function main() {
@@ -105,8 +109,12 @@ async function main() {
   } else {
     const check = await probeHosting(env.VK_APP_ID, token, environment);
     if (!check.ok) {
-      console.error(`VK_ACCESS_TOKEN не принят: ${JSON.stringify(check.error)}`);
-      console.error("Протух? Возьмите новый в настройках приложения и обновите .env.vk.");
+      console.error(`VK отверг VK_ACCESS_TOKEN: ${JSON.stringify(check.error)}`);
+      console.error(
+        check.error.error_code === 5
+          ? "Токен не принадлежит этому приложению или протух — перезапустите npm run vk:auth."
+          : "Метод хостинга недоступен: проверьте, что в настройках приложения включён режим Mini App.",
+      );
       process.exit(1);
     }
     console.log(`Пользовательский токен принят, загрузка на ${check.host}/…`);
