@@ -448,3 +448,13 @@ body {
 .no-scroll {
   scrollbar-width: none;
 }
+
+/* Вырезы телефонов: в WebView VK шапка и пояс бустеров идут до края экрана,
+   поэтому нижняя/верхняя подушка берётся из safe-area, а не из фиксированного отступа. */
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

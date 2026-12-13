@@ -208,9 +208,9 @@ console.log(
 async function canvasPoint(cdp, pos) {
   return evalJs(
     cdp,
-    `(() => { const s = window.__match3.game.scene.getScene('game'); const c = s.center(${JSON.stringify(pos)});
-      const r = window.__match3.game.canvas.getBoundingClientRect();
-      return [r.left + (c.x / 560) * r.width, r.top + (c.y / 660) * r.height]; })()`,
+    `(() => { const g = window.__match3.game; const s = g.scene.getScene('game'); const c = s.center(${JSON.stringify(pos)});
+      const r = g.canvas.getBoundingClientRect();
+      return [r.left + (c.x / g.scale.width) * r.width, r.top + (c.y / g.scale.height) * r.height]; })()`,
   );
 }
 

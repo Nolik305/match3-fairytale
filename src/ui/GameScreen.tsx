@@ -79,7 +79,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-center gap-2 px-3 pt-3">
+      <header className="flex items-center gap-2 px-3 pt-safe">
         <button className="btn btn-ghost !px-3 !py-2" onClick={onExit} aria-label="Назад">
           ←
         </button>
@@ -190,7 +190,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         />
       )}
       {phase === "play" && (
-        <div className="px-3 pb-1 text-center text-[11px] opacity-55">
+        <div className="px-3 pb-safe text-center text-[11px] opacity-55">
           <Icon kind="bolt" px={14} className="mr-1 inline-block align-[-2px]" />
           Перетяни фишку соседней — своп. Пустой клик снимает выбор.
         </div>

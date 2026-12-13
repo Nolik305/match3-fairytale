@@ -32,9 +32,8 @@ export interface GameData {
   onBooster?: (kind: BoosterKind) => void;
 }
 
-const W = 560;
-const H = 660;
-const PAD = 20;
+/** Зазор между сеткой и краем доски. */
+const PAD = 10;
 
 /**
  * Поле — единственный источник истины для анимации: движк уже посчитал ход,
@@ -47,7 +46,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private run!: RunState;
+  private w = 560;
+  private h = 660;
   private cell = 64;
+  private plate!: Phaser.GameObjects.Rectangle;
+  private cellSprites: Phaser.GameObjects.Image[] = [];
   private originX = 0;
   private originY = 0;
   private tiles = new Map<number, Phaser.GameObjects.Image>();
@@ -80,23 +83,48 @@ export class GameScene extends Phaser.Scene {
     this.run = createRun(level, { pre: this.cb.pre, seed: this.cb.seed });
     const cols = level.cols;
     const rows = level.rows;
-    this.cell = Math.floor(Math.min((W - PAD * 2) / cols, (H - PAD * 2) / rows));
-    this.originX = (W - this.cell * cols) / 2;
-    this.originY = (H - this.cell * rows) / 2;
-
-    this.cameras.main.setSize(W, H);
-    this.drawPlate(cols, rows);
+    this.measure();
+    this.drawPlate();
     this.drawCells(cols, rows);
     this.syncBoard(false);
 
     this.input.on("pointerdown", this.onDown, this);
     this.input.on("pointerup", this.onUp, this);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
     this.events.once("shutdown", () => this.teardown());
     this.armIdle();
     this.emitHud();
   }
 
+  /**
+   * Поле во весь контейнер: на телефоне это портрет 9:16 без чёрных полос, на
+   * десктопе — узкая колонка. Клетка считается из более узкого измерения, поэтому
+   * сетка не вылезает за экран ни при каком соотношении сторон.
+   */
+  private measure(): void {
+    const cols = this.run.board.cols;
+    const rows = this.run.board.rows;
+    this.w = Math.max(cols * 28, Math.floor(this.scale.width) || 560);
+    this.h = Math.max(rows * 28, Math.floor(this.scale.height) || 660);
+    this.cell = Math.floor(Math.min((this.w - PAD * 2) / cols, (this.h - PAD * 2) / rows));
+    this.originX = (this.w - this.cell * cols) / 2;
+    this.originY = (this.h - this.cell * rows) / 2;
+    this.cameras.main.setSize(this.w, this.h);
+  }
+
+  private onResize = (): void => {
+    if (!this.run) return;
+    const cols = this.run.board.cols;
+    const rows = this.run.board.rows;
+    this.measure();
+    this.placePlate();
+    this.placeCells(cols, rows);
+    this.clearSelection();
+    this.syncBoard(false);
+  };
+
   private teardown(): void {
+    this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
     this.tiles.clear();
     this.glows.clear();
     this.blockers.clear();
@@ -121,26 +149,45 @@ export class GameScene extends Phaser.Scene {
     return { r, c };
   }
 
-  private drawPlate(cols: number, rows: number): void {
-    this.add
-      .rectangle(
-        this.originX + (cols * this.cell) / 2,
-        this.originY + (rows * this.cell) / 2,
-        cols * this.cell + 16,
-        rows * this.cell + 16,
-        0x1b0f30,
-      )
+  /**
+   * Доска обнимает сетку: холст прозрачный, поэтому всё, что не занято полем, —
+   * это звёздное небо страницы, а не чёрная полоса.
+   */
+  private drawPlate(): void {
+    this.plate = this.add
+      .rectangle(0, 0, 0, 0, 0x150b28)
       .setStrokeStyle(6, 0x6a3fb5, 0.8)
-      .setAlpha(0.72)
-      .setScale(1)
-      .setDepth(-10);
+      .setAlpha(0.9)
+      .setDepth(-10)
+      .setRounded(18);
+    this.placePlate();
+  }
+
+  private placePlate(): void {
+    const cols = this.run.board.cols;
+    const rows = this.run.board.rows;
+    this.plate
+      .setPosition(this.originX + (cols * this.cell) / 2, this.originY + (rows * this.cell) / 2)
+      .setSize(cols * this.cell + PAD * 2, rows * this.cell + PAD * 2);
   }
 
   private drawCells(cols: number, rows: number): void {
+    this.cellSprites = [];
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const { x, y } = this.center({ r, c });
-        this.add.image(x, y, (r + c) % 2 ? "cell_b" : "cell_a").setScale(this.cell / 96).setDepth(-5);
+        this.cellSprites.push(this.add.image(0, 0, (r + c) % 2 ? "cell_b" : "cell_a").setDepth(-5));
+      }
+    }
+    this.placeCells(cols, rows);
+  }
+
+  private placeCells(cols: number, rows: number): void {
+    let i = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const sprite = this.cellSprites[i++];
+        sprite.setPosition(this.originX + c * this.cell + this.cell / 2, this.originY + r * this.cell + this.cell / 2);
+        sprite.setScale(this.cell / 96);
       }
     }
   }

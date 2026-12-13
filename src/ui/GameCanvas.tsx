@@ -38,14 +38,22 @@ export function GameCanvas({
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
+    const box = parent.getBoundingClientRect();
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent,
-      width: 560,
-      height: 660,
-      backgroundColor: "#241033",
-      scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-      render: { antialias: true, powerPreference: "high-performance" },
+      width: Math.max(280, Math.round(box.width)),
+      height: Math.max(360, Math.round(box.height)),
+      // RESIZE: холст повторяет контейнер, сцена сама пересчитывает клетку под
+      // любое соотношение сторон — на телефоне это портрет 9:16 без полос.
+      scale: { mode: Phaser.Scale.RESIZE },
+      render: {
+        antialias: true,
+        powerPreference: "high-performance",
+        // Прозрачный холст: над и под сеткой остаётся звёздное небо страницы, а не
+        // чёрные полосы — портрет почти 2:1, квадратное поле его не заполняет.
+        transparent: true,
+      },
       disableContextMenu: true,
       scene: [BootScene, GameScene],
     });
@@ -94,5 +102,5 @@ export function GameCanvas({
     // Уровень пересоздаёт игру целиком: сброс поля дешевле, чем рестарт сцены.
   }, [level, pre, seed, handle]);
 
-  return <div ref={host} className="mx-auto w-full max-w-[560px] touch-none select-none" />;
+  return <div ref={host} className="absolute inset-0 mx-auto w-full max-w-[560px] touch-none select-none" />;
 }
