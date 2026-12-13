@@ -5,5 +5,8 @@
     "mvk": "index.html",
     "web": "index.html",
     "mobile": "index.html"
-  }
+  },
+  "noprompt": true,
+  "update_prod": 0,
+  "update_dev": 1
 }
