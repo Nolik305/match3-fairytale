@@ -4,3 +4,4 @@ dist
 *.local
 .env.vk
 .DS_Store
+build.zip
