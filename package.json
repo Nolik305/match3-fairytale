@@ -15,7 +15,11 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "slice": "node tools/slice-atlas.mjs",
-    "deploy": "vk-miniapps-deploy"
+    "check:prod": "node tools/prod-check.mjs",
+    "vk:check": "node tools/vk-deploy.mjs --check",
+    "vk:auth": "node tools/vk-auth.mjs",
+    "deploy": "node tools/vk-deploy.mjs",
+    "deploy:prod": "node tools/vk-deploy.mjs --prod"
   },
   "dependencies": {
     "@vkontakte/vk-bridge": "^3.0.2",

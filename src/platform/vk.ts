@@ -7,6 +7,9 @@ import bridge from "@vkontakte/vk-bridge";
 
 let inVK = false;
 
+export const APP_ID = 54071180;
+export const APP_LINK = `https://vk.com/app${APP_ID}`;
+
 export async function initVK(): Promise<boolean> {
   try {
     await bridge.send("VKWebAppInit");
@@ -14,7 +17,33 @@ export async function initVK(): Promise<boolean> {
   } catch {
     inVK = false;
   }
+  if (inVK) await tuneContainer();
   return inVK;
+}
+
+/**
+ * Настройка контейнера под игру: тёмный статус-бар в цвет неба, такое же поле
+ * навигации на Android и выключенный свайп-назад — иначе перетягивание фишки
+ * влево выкидывает из уровня.
+ */
+async function tuneContainer(): Promise<void> {
+  try {
+    await bridge.send("VKWebAppSetViewSettings", {
+      status_bar_style: "dark",
+      action_bar_color: "#2b1a4d",
+      navigation_bar_color: "#2b1a4d",
+    });
+  } catch {
+    /* старые версии клиента не знают про navigation_bar_color */
+    try {
+      await bridge.send("VKWebAppSetViewSettings", { status_bar_style: "dark", action_bar_color: "#2b1a4d" });
+    } catch {
+      /* и про action_bar_color тоже — не критично */
+    }
+  }
+  if (bridge.supports("VKWebAppDisableSwipeBack")) {
+    await bridge.send("VKWebAppDisableSwipeBack", {}).catch(() => undefined);
+  }
 }
 
 export function isVK(): boolean {
@@ -22,7 +51,7 @@ export function isVK(): boolean {
 }
 
 /** Шаринг: в VK — системное окно отправки, вне — Web Share, иначе ничего. */
-export async function share(title: string, text: string, link = "https://vk.com/app0000000"): Promise<void> {
+export async function share(title: string, text: string, link = APP_LINK): Promise<void> {
   if (inVK) {
     try {
       await bridge.send("VKWebAppShare", { link });
@@ -51,10 +80,20 @@ export function haptic(style: HapticStyle = "impact"): void {
 }
 
 /**
- * Вознаграждаемая реклама. В каталоге VK она доступна не всем приложениям,
- * поэтому до подключения SDK это имитация с той же сигнатурой: UI не изменится,
- * когда появится реальный вызов.
+ * Вознаграждаемая реклама: в VK это VKWebAppShowNativeAds с форматом reward.
+ * Вне контейнера остаётся имитация — локальная проверка кнопок. Если рекламы
+ * нет или показ не удался, награду не выдаём: иначе «просмотр рекламы» печатал
+ * бы монеты бесконечно, и экономика в каталоге рассыпается за вечер.
  */
-export function showRewarded(): Promise<boolean> {
-  return new Promise((resolve) => window.setTimeout(() => resolve(true), 900));
+export async function showRewarded(): Promise<boolean> {
+  if (!inVK) return new Promise((resolve) => window.setTimeout(() => resolve(true), 900));
+  if (!bridge.supports("VKWebAppCheckNativeAds")) return false;
+  try {
+    const check = await bridge.send("VKWebAppCheckNativeAds", { ad_format: "reward" });
+    if (!check.result) return false;
+    await bridge.send("VKWebAppShowNativeAds", { ad_format: "reward" });
+    return true;
+  } catch {
+    return false;
+  }
 }
