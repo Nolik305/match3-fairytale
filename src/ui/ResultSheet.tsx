@@ -1,0 +1,156 @@
+import { useState } from "react";
+import { AD_COINS, PRICE_ENERGY, SHARE_COINS, ENERGY_REFILL_GEMS } from "../meta/economy";
+import { useMeta } from "../meta/useMeta";
+import { share, showRewarded, haptic } from "../platform/vk";
+import { Icon } from "./Sprite";
+import { Sheet } from "./Sheet";
+
+function Stars({ count }: { count: number }) {
+  return (
+    <div className="mb-2 flex justify-center gap-2">
+      {[0, 1, 2].map((i) => (
+        <span key={i} className={i < count ? "star-drop" : "opacity-25"} style={{ animationDelay: `${i * 160}ms` }}>
+          <Icon kind="star" px={i === 1 ? 62 : 52} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Победа: звёзды, награда и два крючка — «дальше» и «удвой за рекламу». */
+export function WinSheet({
+  levelId,
+  stars,
+  score,
+  coins,
+  gems,
+  hasNext,
+  onNext,
+  onHome,
+  onReplay,
+}: {
+  levelId: number;
+  stars: number;
+  score: number;
+  coins: number;
+  gems: number;
+  hasNext: boolean;
+  onNext: () => void;
+  onHome: () => void;
+  onReplay: () => void;
+}) {
+  const { dispatch } = useMeta();
+  const [doubled, setDoubled] = useState(false);
+  return (
+    <Sheet title="Уровень пройден!" onClose={onHome}>
+      <Stars count={stars} />
+      <p className="mb-3 text-center text-[15px] font-black text-gold-2">
+        {score.toLocaleString("ru-RU")} очков · уровень {levelId}
+      </p>
+      <div className="mb-4 flex justify-center gap-3">
+        <div className="card flex items-center gap-2 px-3 py-2">
+          <Icon kind="coin" px={28} />
+          <span className="text-[18px] font-black text-gold-2">+{doubled ? coins * 2 : coins}</span>
+        </div>
+        {gems > 0 && (
+          <div className="card flex items-center gap-2 px-3 py-2">
+            <Icon kind="gem" px={28} />
+            <span className="text-[18px] font-black text-sky">+{gems}</span>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        {!doubled && (
+          <button
+            className="btn btn-mint"
+            onClick={async () => {
+              if (await showRewarded()) {
+                dispatch({ t: "watchAd", coins });
+                setDoubled(true);
+                haptic("success");
+              }
+            }}
+          >
+            Удвоить за просмотр
+          </button>
+        )}
+        {hasNext ? (
+          <button className="btn btn-gold btn-lg btn-ready" onClick={onNext}>
+            Дальше →
+          </button>
+        ) : (
+          <button className="btn btn-gold btn-lg" onClick={onHome}>
+            Кампания пройдена!
+          </button>
+        )}
+        <div className="flex gap-2">
+          <button className="btn btn-ghost flex-1" onClick={onReplay}>
+            Ещё раз
+          </button>
+          <button
+            className="btn btn-ghost flex-1"
+            onClick={() => {
+              void share("Сказочные кристаллы", `${levelId} уровень — ${stars}★ и ${score} очков!`);
+              dispatch({ t: "share", coins: SHARE_COINS });
+            }}
+          >
+            Поделиться
+          </button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Поражение — не наказание: докупить ходы дешевле, чем начинать заново. */
+export function LoseSheet({
+  movesCost,
+  onContinue,
+  onReplay,
+  onHome,
+}: {
+  movesCost: number;
+  onContinue: () => void;
+  onReplay: () => void;
+  onHome: () => void;
+}) {
+  const { state, dispatch } = useMeta();
+  return (
+    <Sheet title="Ходы кончились" tone="candy" onClose={onHome}>
+      <p className="mb-4 text-center text-[15px] opacity-85">Чуть-чуть не хватило. Возьми пять ходов поверх — и добей цель.</p>
+      <div className="flex flex-col gap-2">
+        <button className="btn btn-gold btn-lg" disabled={state.coins < movesCost} onClick={onContinue}>
+          +5 ходов · {movesCost} монет
+        </button>
+        <div className="flex gap-2">
+          <button
+            className="btn btn-mint flex-1"
+            onClick={async () => {
+              if (await showRewarded()) dispatch({ t: "watchAd", coins: AD_COINS });
+            }}
+          >
+            Реклама · +{AD_COINS}
+          </button>
+          <button
+            className="btn btn-ghost flex-1"
+            disabled={state.gems < ENERGY_REFILL_GEMS}
+            onClick={() => dispatch({ t: "topUpEnergy" })}
+          >
+            ♥ ∞ · {ENERGY_REFILL_GEMS} ◆
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn btn-ghost flex-1" onClick={onReplay}>
+            Заново
+          </button>
+          <button className="btn btn-ghost flex-1" onClick={onHome}>
+            В меню
+          </button>
+        </div>
+      </div>
+      <p className="mt-3 text-center text-[12px] opacity-60">
+        Цена хода в меню — {PRICE_ENERGY} монет, но энергия всё равно копится сама.
+      </p>
+    </Sheet>
+  );
+}
