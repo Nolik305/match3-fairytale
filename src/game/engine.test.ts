@@ -1,0 +1,724 @@
+import { describe, expect, it } from "vitest";
+import { createRun, swap, useBooster, objectivesDone, objectiveProgress, hint } from "./engine";
+import { createBoard, findMatches, isSolid, isSwappable, at } from "./board";
+import { shapeForGroup, comboOf, blastOf } from "./specials";
+import { mulberry32 } from "./rng";
+import { LEVELS } from "./levels";
+import type { Board, LevelDef, RunState, SpecialKind, TileKind } from "./types";
+
+const LETTER: Record<string, TileKind> = {
+  a: "apple",
+  c: "crown",
+  m: "mirror",
+  k: "key",
+  p: "potion",
+  w: "wand",
+  r: "rose",
+};
+
+/**
+ * Фон без единого совпадения: шаг 2 по модулю 5 даёт разные цвета в любом окне
+ * и по горизонтали, и по вертикали — на него можно рисовать проверяемую форму.
+ */
+function base(rows: number, cols: number): string[] {
+  const out: string[] = [];
+  for (let r = 0; r < rows; r++) {
+    let row = "";
+    for (let c = 0; c < cols; c++) row += "acmkp"[(c + 2 * r) % 5];
+    out.push(row);
+  }
+  return out;
+}
+
+function levelOf(rows = 5, cols = 5, extra: Partial<LevelDef> = {}): LevelDef {
+  return {
+    id: 999,
+    chapter: 1,
+    name: "test",
+    rows,
+    cols,
+    moves: 30,
+    kinds: Object.values(LETTER),
+    objectives: [{ type: "score", target: 1 }],
+    ...extra,
+  };
+}
+
+function paint(rows: string[], cells: [number, number, string][]): string[] {
+  for (const [r, c, ch] of cells) rows[r] = rows[r].slice(0, c) + ch + rows[r].slice(c + 1);
+  return rows;
+}
+
+/** Доска из текстовой сетки — формы совпадений проверяются без генератора. */
+function boardOf(rows: string[]): Board {
+  const board = createBoard(levelOf(rows.length, rows[0].length), mulberry32(1));
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      const cell = board.cells[r * board.cols + c]!;
+      cell.kind = LETTER[rows[r][c]];
+      cell.special = null;
+      cell.blocker = null;
+    }
+  }
+  return board;
+}
+
+function shapeBoard(cells: [number, number, string][]): Board {
+  return boardOf(paint(base(5, 5), cells));
+}
+
+function put(board: Board, r: number, c: number, special: SpecialKind): void {
+  board.cells[r * board.cols + c]!.special = special;
+}
+
+function paintBoard(board: Board, cells: [number, number, TileKind][]): void {
+  for (const [r, c, kind] of cells) {
+    const cell = board.cells[r * board.cols + c]!;
+    cell.kind = kind;
+    cell.special = null;
+    cell.blocker = null;
+  }
+}
+
+function onlyShape(cells: [number, number, string][]) {
+  const groups = findMatches(shapeBoard(cells));
+  expect(groups).toHaveLength(1);
+  return shapeForGroup(groups[0]);
+}
+
+describe("формы совпадений", () => {
+  it("горизонтальная линия из четырёх даёт ракету", () => {
+    expect(onlyShape([[2, 0, "a"], [2, 1, "a"], [2, 2, "a"], [2, 3, "a"]])).toBe("rocketH");
+  });
+
+  it("вертикальная линия из четырёх даёт ракету по столбцу", () => {
+    expect(onlyShape([[0, 1, "a"], [1, 1, "a"], [2, 1, "a"], [3, 1, "a"]])).toBe("rocketV");
+  });
+
+  it("угол L даёт супер-ракету", () => {
+    expect(onlyShape([[1, 1, "a"], [1, 2, "a"], [2, 1, "a"], [3, 1, "a"]])).toBe("super");
+  });
+
+  it("линия из пяти даёт призму", () => {
+    expect(onlyShape([[2, 0, "a"], [2, 1, "a"], [2, 2, "a"], [2, 3, "a"], [2, 4, "a"]])).toBe("prism");
+  });
+
+  it("квадрат 2×2 даёт бомбу", () => {
+    expect(onlyShape([[0, 0, "c"], [0, 1, "c"], [1, 0, "c"], [1, 1, "c"]])).toBe("bomb");
+  });
+
+  it("блок 3×3 даёт мега-звезду", () => {
+    const cells: [number, number, string][] = [];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) cells.push([r, c, "c"]);
+    expect(onlyShape(cells)).toBe("star");
+  });
+
+  it("простая тройка не рождает спецфишку", () => {
+    const groups = findMatches(shapeBoard([[0, 0, "c"], [0, 1, "c"], [0, 2, "c"]]));
+    expect(groups).toHaveLength(1);
+    expect(shapeForGroup(groups[0])).toBeNull();
+  });
+
+  it("угол L — одна группа, а не две", () => {
+    expect(findMatches(shapeBoard([[1, 1, "a"], [1, 2, "a"], [2, 1, "a"], [3, 1, "a"]]))).toHaveLength(1);
+  });
+});
+
+describe("скрещивание спецфишек", () => {
+  function comboOfPair(specs: [number, string][]): string | undefined {
+    const board = shapeBoard([]);
+    for (const [c, special] of specs) put(board, 2, c, special as SpecialKind);
+    const a = { r: 2, c: specs[0][0] };
+    const b = { r: 2, c: specs[1][0] };
+    return comboOf(board, a, b, mulberry32(3))?.fx;
+  }
+
+  it("горизонтальная ракета с вертикальной дают крест", () => {
+    const board = shapeBoard([]);
+    put(board, 2, 2, "rocketH");
+    put(board, 2, 3, "rocketV");
+    expect(comboOf(board, { r: 2, c: 2 }, { r: 2, c: 3 }, mulberry32(3))?.fx).toBe("cross");
+  });
+
+  it("две горизонтальные ракеты дают три ряда", () => {
+    expect(comboOfPair([[2, "rocketH"], [3, "rocketH"]])).toBe("rows3");
+  });
+
+  it("две вертикальные ракеты дают три столбца", () => {
+    expect(comboOfPair([[2, "rocketV"], [3, "rocketV"]])).toBe("cols3");
+  });
+
+  it("две бомбы дают широкий взрыв", () => {
+    expect(comboOfPair([[2, "bomb"], [3, "bomb"]])).toBe("blast5");
+  });
+
+  it("бомба с ракетой сносит три ряда", () => {
+    expect(comboOfPair([[2, "bomb"], [3, "rocketH"]])).toBe("wideLine");
+  });
+
+  it("бомба с супер-ракетой даёт широкий взрыв", () => {
+    expect(comboOfPair([[2, "bomb"], [3, "super"]])).toBe("blast5");
+  });
+
+  it("призма с бомбой зачищает цвет", () => {
+    expect(comboOfPair([[2, "bomb"], [3, "prism"]])).toBe("sweep");
+  });
+
+  it("призма с ракетой тоже зачищает цвет", () => {
+    expect(comboOfPair([[2, "prism"], [3, "rocketV"]])).toBe("sweep");
+  });
+
+  it("две призмы чистят поле", () => {
+    const board = shapeBoard([]);
+    put(board, 2, 2, "prism");
+    put(board, 2, 3, "prism");
+    const combo = comboOf(board, { r: 2, c: 2 }, { r: 2, c: 3 }, mulberry32(3));
+    expect(combo?.fx).toBe("board");
+    expect(combo?.cells).toHaveLength(board.rows * board.cols);
+  });
+
+  it("мега-звезда в паре с чем угодно сносит всё", () => {
+    expect(comboOfPair([[2, "star"], [3, "bomb"]])).toBe("mega");
+  });
+
+  it("пара без спецфишек — не комбо", () => {
+    const board = shapeBoard([]);
+    expect(comboOf(board, { r: 2, c: 2 }, { r: 2, c: 3 }, mulberry32(3))).toBeNull();
+  });
+
+  it("взрыв не задевает камень", () => {
+    const board = shapeBoard([]);
+    board.cells[2 * board.cols + 2]!.immutable = true;
+    const affected = blastOf(board, { r: 2, c: 2 }, "bomb", null, mulberry32(3));
+    expect(affected.some((p) => p.r === 2 && p.c === 2)).toBe(false);
+    expect(affected.length).toBe(8);
+  });
+});
+
+describe("ход игрока", () => {
+  const level = levelOf(7, 7, {
+    id: 1,
+    moves: 10,
+    kinds: ["apple", "crown", "mirror", "key"],
+    objectives: [{ type: "collect", kind: "apple", count: 3 }],
+  });
+
+  it("одинаковый сид даёт одинаковое поле", () => {
+    const a = createRun(level, { seed: 42 });
+    const b = createRun(level, { seed: 42 });
+    expect(a.board.cells.map((c) => c?.kind).join("")).toBe(b.board.cells.map((c) => c?.kind).join(""));
+  });
+
+  it("стартовое поле без готовых совпадений", () => {
+    for (const seed of [7, 8, 9, 10, 55]) expect(findMatches(createRun(level, { seed }).board)).toHaveLength(0);
+  });
+
+  it("стартовое поле всегда имеет ход", () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) expect(hint(createRun(level, { seed }))).not.toBeNull();
+  });
+
+  it("невалидный своп откатывается и не тратит ход", () => {
+    const run = createRun(level, { seed: 11 });
+    const before = run.movesLeft;
+    const snapshot = run.board.cells.map((c) => c?.kind).join("");
+    let rejected = false;
+    for (let r = 0; r < run.board.rows && !rejected; r++) {
+      for (let c = 0; c + 1 < run.board.cols && !rejected; c++) {
+        rejected = !swap(run, { r, c }, { r, c: c + 1 });
+      }
+    }
+    expect(rejected).toBe(true);
+    expect(run.movesLeft).toBe(before);
+    expect(run.board.cells.map((c) => c?.kind).join("")).toBe(snapshot);
+    expect(run.events.some((e) => e.t === "swapBack")).toBe(true);
+  });
+
+  it("валидный своп очищает фишки, добавляет очки и тратит ход", () => {
+    const run = createRun(level, { seed: 5 });
+    const pair = hint(run)!;
+    const scoreBefore = run.score;
+    expect(swap(run, pair[0], pair[1])).toBe(true);
+    expect(run.score).toBeGreaterThan(scoreBefore);
+    expect(run.movesLeft).toBe(9);
+  });
+
+  it("несмежные клетки не меняются", () => {
+    const run = createRun(level, { seed: 6 });
+    expect(swap(run, { r: 0, c: 0 }, { r: 0, c: 3 })).toBe(false);
+    expect(run.movesLeft).toBe(10);
+  });
+
+  it("после хода поле заполнено, события описывают каскад", () => {
+    const run = createRun(level, { seed: 3 });
+    const pair = hint(run)!;
+    swap(run, pair[0], pair[1]);
+    for (const cell of run.board.cells) {
+      expect(cell).not.toBeNull();
+      if (cell && !isSolid(cell)) expect(cell.kind).not.toBeNull();
+    }
+    expect(run.events.some((e) => e.t === "fall")).toBe(true);
+    expect(run.events.some((e) => e.t === "spawn")).toBe(true);
+    expect(run.events.some((e) => e.t === "score")).toBe(true);
+  });
+
+  it("иденты фишек переживают падение — сцена анимирует, а не пересоздаёт", () => {
+    const run = createRun(level, { seed: 12 });
+    const pair = hint(run)!;
+    swap(run, pair[0], pair[1]);
+    const falls = run.events.filter((e) => e.t === "fall");
+    expect(falls.length).toBeGreaterThan(0);
+    const fall = falls[0];
+    if (fall.t === "fall") {
+      const landed = run.board.cells[fall.to.r * run.board.cols + fall.to.c];
+      expect(landed?.id).toBe(fall.id);
+    }
+  });
+});
+
+describe("спецфишки на поле", () => {
+  const level = levelOf(5, 5, { id: 3, moves: 30, kinds: ["apple", "crown", "mirror", "key"] });
+
+  it("ракета сносит ряд, поле снова заполнено", () => {
+    const run = createRun(level, { seed: 14 });
+    const row = 2;
+    at(run.board, row, 2)!.special = "rocketH";
+    useBooster(run, "hammer", { r: row, c: 2 });
+    const fire = run.events.find((e) => e.t === "specialFire");
+    expect(fire?.t === "specialFire" ? fire.special : null).toBe("rocketH");
+    expect(fire?.t === "specialFire" ? fire.affected.length : 0).toBe(level.cols);
+    for (let c = 0; c < run.board.cols; c++) expect(at(run.board, row, c)).not.toBeNull();
+  });
+
+  it("бомба даёт очков больше, чем одна фишка", () => {
+    const run = createRun(level, { seed: 15 });
+    const before = run.score;
+    at(run.board, 2, 2)!.special = "bomb";
+    useBooster(run, "hammer", { r: 2, c: 2 });
+    expect(run.score - before).toBeGreaterThan(400);
+  });
+
+  it("своп, собравший линию из четырёх, оставляет ракету на поле", () => {
+    const run = createRun(level, { seed: 17 });
+    run.board = shapeBoard([[2, 0, "w"], [2, 1, "w"], [2, 3, "w"], [1, 2, "w"]]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    expect(swap(run, { r: 1, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    const created = run.events.filter((e) => e.t === "specialCreated");
+    expect(created).toHaveLength(1);
+    expect(created[0].t === "specialCreated" ? created[0].special : null).toBe("rocketH");
+    expect(at(run.board, 2, 2)?.special).toBe("rocketH");
+  });
+
+  it("своп, собравший квадрат 2×2, оставляет бомбу", () => {
+    const run = createRun(level, { seed: 19 });
+    run.board = shapeBoard([[0, 0, "w"], [0, 1, "w"], [1, 1, "w"], [2, 0, "w"]]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    // (2,0) уезжает в (1,0) и добирает квадрат над (0,0)…(1,1)
+    expect(swap(run, { r: 1, c: 0 }, { r: 2, c: 0 })).toBe(true);
+    expect(at(run.board, 1, 0)?.special).toBe("bomb");
+  });
+
+  it("сверх-ракета сносит ряд и столбец", () => {
+    const run = createRun(level, { seed: 20 });
+    at(run.board, 2, 2)!.special = "super";
+    useBooster(run, "hammer", { r: 2, c: 2 });
+    const fire = run.events.find((e) => e.t === "specialFire");
+    expect(fire?.t === "specialFire" ? fire.affected.length : 0).toBe(2 * level.cols - 1);
+  });
+
+  it("призма, меняемая с фишкой, сносит весь её цвет", () => {
+    const prismLevel = levelOf(5, 5, {
+      id: 24,
+      kinds: ["apple", "crown", "mirror", "key", "potion"],
+      objectives: [{ type: "collect", kind: "apple", count: 5 }],
+    });
+    const run = createRun(prismLevel, { seed: 16 });
+    run.board = shapeBoard([[0, 1, "c"]]);
+    // Фон «acmkp» с шагом 2 оставляет ровно пять яблок, и призма ставится рядом с одним.
+    const apples = run.board.cells.filter((c) => c?.kind === "apple").length;
+    expect(apples).toBe(5);
+    put(run.board, 0, 1, "prism");
+    expect(swap(run, { r: 0, c: 1 }, { r: 0, c: 0 })).toBe(true);
+    expect(objectiveProgress(run)[0].done).toBe(apples);
+  });
+});
+
+describe("блокеры", () => {
+  const baseLevel = levelOf(7, 7, { id: 2, kinds: ["apple", "crown", "mirror", "key"] });
+
+  it("лёд теряет слой от молотка, фишка под ним выживает", () => {
+    const level: LevelDef = {
+      ...baseLevel,
+      objectives: [{ type: "blocker", kind: "ice", count: 1 }],
+      blockers: [{ kind: "ice", cells: [[6, 0]], layers: 2 }],
+    };
+    const run = createRun(level, { seed: 21 });
+    const cell = at(run.board, 6, 0)!;
+    expect(cell.blocker?.kind).toBe("ice");
+    useBooster(run, "hammer", { r: 6, c: 0 });
+    const after = at(run.board, 6, 0)!;
+    expect(after.id).toBe(cell.id);
+    expect(after.blocker?.layers).toBe(1);
+    expect(objectiveProgress(run)[0].done).toBe(0);
+  });
+
+  it("две атаки молотком снимают лёд и засчитывают цель", () => {
+    const level: LevelDef = {
+      ...baseLevel,
+      objectives: [{ type: "blocker", kind: "ice", count: 1 }],
+      blockers: [{ kind: "ice", cells: [[6, 0]], layers: 2 }],
+    };
+    const run = createRun(level, { seed: 22 });
+    useBooster(run, "hammer", { r: 6, c: 0 });
+    useBooster(run, "hammer", { r: 6, c: 0 });
+    expect(at(run.board, 6, 0)?.blocker).toBeNull();
+    expect(objectiveProgress(run)[0].done).toBe(1);
+  });
+
+  it("цепы держат клетку пустой и не дают сквозь себя упасть", () => {
+    const level: LevelDef = {
+      ...baseLevel,
+      objectives: [{ type: "blocker", kind: "chains", count: 1 }],
+      blockers: [{ kind: "chains", cells: [[3, 3]], layers: 1 }],
+    };
+    const run = createRun(level, { seed: 23 });
+    const cell = at(run.board, 3, 3)!;
+    expect(cell.kind).toBeNull();
+    expect(isSolid(cell)).toBe(true);
+    swap(run, ...hint(run)!);
+    expect(at(run.board, 3, 3)?.blocker?.kind).toBe("chains");
+  });
+
+  it("цепы выживают совпадение рядом, но гибнут от взрыва", () => {    const level = levelOf(5, 5, { id: 25, kinds: ["apple", "crown", "mirror", "key"], objectives: [{ type: "blocker", kind: "chains", count: 1 }] });
+    const run = createRun(level, { seed: 18 });
+    run.board = shapeBoard([[2, 0, "w"], [2, 1, "w"], [2, 3, "w"], [1, 2, "w"]]);
+    const chains = at(run.board, 3, 2)!;
+    chains.kind = null;
+    chains.blocker = { kind: "chains", layers: 1 };
+    swap(run, { r: 1, c: 2 }, { r: 2, c: 2 });
+    expect(at(run.board, 3, 2)?.blocker?.kind).toBe("chains");
+    expect(objectiveProgress(run)[0].done).toBe(0);
+    useBooster(run, "hammer", { r: 3, c: 2 });
+    expect(objectiveProgress(run)[0].done).toBe(1);
+  });
+
+  it("камень не двигается, не совпадает и не бьётся молотком", () => {
+    const level: LevelDef = {
+      ...baseLevel,
+      blockers: [...(baseLevel.blockers ?? []), { kind: "stone", cells: [[3, 3]] }],
+    };
+    const run = createRun(level, { seed: 8 });
+    expect(at(run.board, 3, 3)!.immutable).toBe(true);
+    for (let i = 0; i < 12; i++) {
+      const pair = hint(run);
+      if (!pair) break;
+      swap(run, pair[0], pair[1]);
+      expect(at(run.board, 3, 3)?.immutable).toBe(true);
+    }
+    expect(useBooster(run, "hammer", { r: 3, c: 3 })).toBe(false);
+  });
+
+  it("ящик теряет слой от совпадения рядом", () => {
+    const level = levelOf(5, 5, { id: 31, kinds: ["apple", "crown", "mirror", "key"], objectives: [{ type: "blocker", kind: "crate", count: 1 }] });
+    const run = createRun(level, { seed: 19 });
+    run.board = shapeBoard([[2, 0, "w"], [2, 1, "w"], [2, 3, "w"], [1, 2, "w"]]);
+    const crate = at(run.board, 3, 2)!;
+    crate.kind = null;
+    crate.blocker = { kind: "crate", layers: 2 };
+    swap(run, { r: 1, c: 2 }, { r: 2, c: 2 });
+    expect(at(run.board, 3, 2)?.blocker?.layers).toBe(1);
+    expect(objectiveProgress(run)[0].done).toBe(0);
+  });
+
+  it("ящик открывается двумя ударами", () => {
+    const level = levelOf(5, 5, {
+      id: 26,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "blocker", kind: "crate", count: 1 }],
+    });
+    const run = createRun(level, { seed: 27 });
+    const crate = at(run.board, 4, 4)!;
+    crate.kind = null;
+    crate.blocker = { kind: "crate", layers: 2 };
+    useBooster(run, "hammer", { r: 4, c: 4 });
+    expect(at(run.board, 4, 4)?.blocker?.layers).toBe(1);
+    expect(objectiveProgress(run)[0].done).toBe(0);
+    useBooster(run, "hammer", { r: 4, c: 4 });
+    expect(at(run.board, 4, 4)?.blocker).toBeNull();
+    expect(objectiveProgress(run)[0].done).toBe(1);
+  });
+});
+
+describe("цели и исход", () => {
+  it("победа фиксируется, когда все цели закрыты", () => {
+    const level = levelOf(6, 6, {
+      id: 4,
+      moves: 40,
+      kinds: ["apple", "crown", "mirror"],
+      objectives: [{ type: "collect", kind: "apple", count: 3 }],
+    });
+    const run = createRun(level, { seed: 99 });
+    let guard = 0;
+    while (!objectivesDone(run) && guard++ < 80) {
+      const pair = hint(run);
+      if (!pair) break;
+      swap(run, pair[0], pair[1]);
+      if (run.status === "won") break;
+    }
+    expect(run.status).toBe("won");
+    expect(run.stars).toBeGreaterThanOrEqual(1);
+    expect(objectiveProgress(run)[0].finished).toBe(true);
+  });
+
+  it("поражение при исчерпанных ходах", () => {
+    const level = levelOf(7, 7, {
+      id: 5,
+      moves: 1,
+      kinds: ["apple", "crown", "mirror", "key", "potion", "wand"],
+      objectives: [{ type: "collect", kind: "apple", count: 500 }],
+    });
+    const run = createRun(level, { seed: 101 });
+    swap(run, ...hint(run)!);
+    expect(run.movesLeft).toBe(0);
+    expect(run.status).toBe("lost");
+    expect(run.stars).toBe(0);
+  });
+
+  it("цель по очкам закрывается через score", () => {
+    const level = levelOf(7, 7, {
+      id: 30,
+      moves: 30,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "score", target: 600 }],
+    });
+    const run = createRun(level, { seed: 103 });
+    let guard = 0;
+    while (!objectivesDone(run) && guard++ < 30) {
+      const pair = hint(run);
+      if (!pair) break;
+      swap(run, pair[0], pair[1]);
+    }
+    expect(run.status).toBe("won");
+    expect(objectiveProgress(run)[0].done).toBeGreaterThanOrEqual(600);
+  });
+
+  it("после победы ходы больше не принимаются", () => {
+    const level = levelOf(6, 6, {
+      id: 31,
+      moves: 40,
+      kinds: ["apple", "crown", "mirror"],
+      objectives: [{ type: "collect", kind: "apple", count: 2 }],
+    });
+    const run = createRun(level, { seed: 107 });
+    let guard = 0;
+    while (run.status === "playing" && guard++ < 80) {
+      const pair = hint(run);
+      if (!pair) break;
+      swap(run, pair[0], pair[1]);
+    }
+    expect(run.status).toBe("won");
+    const score = run.score;
+    expect(swap(run, ...hint(run)!)).toBe(false);
+    expect(run.score).toBe(score);
+  });
+
+  it("бустер «+5 ходов» не трогает поле", () => {
+    const level = levelOf(7, 7, { id: 6, moves: 3, kinds: ["apple", "crown", "mirror", "key"] });
+    const run = createRun(level, { seed: 71 });
+    const before = run.board.cells.map((c) => c?.id).join(",");
+    expect(useBooster(run, "moves", { r: 0, c: 0 })).toBe(true);
+    expect(run.movesLeft).toBe(8);
+    expect(run.board.cells.map((c) => c?.id).join(",")).toBe(before);
+  });
+
+  it("перемешивание оставляет поле играбельным и без готовых линий", () => {
+    const level = levelOf(8, 8, { id: 7, kinds: ["apple", "crown", "mirror", "key", "potion"] });
+    const run = createRun(level, { seed: 73 });
+    useBooster(run, "shuffle", { r: 0, c: 0 });
+    expect(hint(run)).not.toBeNull();
+    expect(findMatches(run.board)).toHaveLength(0);
+  });
+
+  it("своп-бустер меняет клетки местами вне очереди ходов", () => {
+    const level = levelOf(7, 7, { id: 32, kinds: ["apple", "crown", "mirror", "key"] });
+    const run = createRun(level, { seed: 75 });
+    const moves = run.movesLeft;
+    expect(useBooster(run, "swap", { r: 0, c: 0 }, { r: 0, c: 1 })).toBe(true);
+    expect(run.movesLeft).toBe(moves);
+    expect(run.events.some((e) => e.t === "booster" && e.kind === "swap")).toBe(true);
+  });
+
+  it("ингредиент засчитывается в нижнем ряду, а в полёте остаётся запас", () => {
+    const level = levelOf(7, 7, {
+      id: 8,
+      chapter: 5,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "ingredient", count: 5 }],
+      ingredientCells: [[0, 3]],
+    });
+    const run = createRun(level, { seed: 77 });
+    expect(at(run.board, 0, 3)!.ingredient).toBe(true);
+    at(run.board, 6, 3)!.ingredient = true;
+    useBooster(run, "hammer", { r: 0, c: 5 });
+    expect(objectiveProgress(run)[0].done).toBeGreaterThanOrEqual(1);
+    expect(run.board.cells.filter((c) => c?.ingredient).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("ингредиент не совпадает по цвету и не гибнет от взрыва", () => {
+    const level = levelOf(5, 5, {
+      id: 28,
+      chapter: 5,
+      kinds: ["apple", "crown", "mirror", "key", "potion"],
+      objectives: [{ type: "ingredient", count: 3 }],
+      ingredientCells: [[2, 2]],
+    });
+    const run = createRun(level, { seed: 83 });
+    expect(at(run.board, 2, 2)!.ingredient).toBe(true);
+    // Три яблока в ряд, средний — ингредиент: линия из-за него не собирается.
+    paintBoard(run.board, [[2, 1, "apple"], [2, 2, "apple"], [2, 3, "apple"]]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    put(run.board, 0, 0, "bomb");
+    useBooster(run, "hammer", { r: 0, c: 0 });
+    expect(run.board.cells.filter((c) => c?.ingredient).length).toBe(1);
+  });
+
+  it("слизь расползается, пока её не вычистили", () => {
+    const level = levelOf(7, 7, {
+      id: 9,
+      chapter: 4,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "blocker", kind: "slime", count: 40 }],
+      blockers: [{ kind: "slime", cells: [[3, 3]], layers: 1 }],
+      slime: { perMove: 2 },
+    });
+    const count = (run: RunState) => run.board.cells.filter((c) => c?.blocker?.kind === "slime").length;
+    const run = createRun(level, { seed: 79 });
+    expect(count(run)).toBe(1);
+    let guard = 0;
+    while (run.status === "playing" && count(run) === 1 && guard++ < 20) swap(run, ...hint(run)!);
+    expect(count(run)).toBeGreaterThan(1);
+  });
+
+  it("каскад множит очки, а не складывает", () => {
+    const level = levelOf(6, 6, { id: 33, kinds: ["apple", "crown"] });
+    const run = createRun(level, { seed: 81 });
+    run.board = boardOf(["aaaaaa", "aaaaac", "aaaaaa", "aaaaac", "aaaaaa", "aaaaac"]);
+    swap(run, ...hint(run)!);
+    const scores = run.events.filter((e) => e.t === "score").length;
+    expect(scores).toBeGreaterThan(6);
+    expect(run.cascade).toBeGreaterThan(1);
+  });
+});
+
+describe("кампейн", () => {
+  it("40 уровней собираются без готовых линий и с ходом", () => {
+    expect(LEVELS).toHaveLength(40);
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 7919 });
+      expect(run.board.cells).toHaveLength(level.rows * level.cols);
+      expect(run.board.cells.filter((c) => !c).length, `уровень ${level.id}: дыры на старте`).toBe(0);
+      expect(findMatches(run.board), `уровень ${level.id}: на старте уже есть совпадение`).toHaveLength(0);
+      expect(hint(run), `уровень ${level.id}: нет ни одного хода`).not.toBeNull();
+    }
+  });
+
+  it("число блокеров на поле покрывает цель", () => {
+    // Замок, лёд и ящик держат по два слоя, но цель считается по разрушенным объектам.
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 104729 });
+      const placed = new Map<string, number>();
+      for (const cell of run.board.cells) {
+        const kind = cell?.blocker?.kind;
+        if (kind) placed.set(kind, (placed.get(kind) ?? 0) + 1);
+      }
+      for (const o of level.objectives) {
+        if (o.type !== "blocker" || o.kind === "slime") continue;
+        const available = placed.get(o.kind) ?? 0;
+        expect(available, `уровень ${level.id}: блокеров ${o.kind} (${available}) меньше цели ${o.count}`).toBeGreaterThanOrEqual(o.count);
+      }
+    }
+  });
+
+  it("ни один уровень не превращает поле в непроходимую решётку", () => {
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 7927 });
+      const frozen = run.board.cells.filter((c) => c && !isSwappable(c)).length;
+      expect(frozen, `уровень ${level.id}: ${frozen} мёртвых клеток из ${run.board.cells.length}`).toBeLessThan(
+        Math.ceil(run.board.cells.length * 0.45),
+      );
+    }
+  });
+
+  it("размер поля, число цветов и ходы согласованы", () => {
+    for (const level of LEVELS) {
+      expect(level.kinds.length).toBeGreaterThanOrEqual(4);
+      expect(level.moves).toBeGreaterThan(10);
+      expect(level.rows * level.cols).toBeGreaterThanOrEqual(36);
+      expect(level.objectives.length).toBeGreaterThan(0);
+      expect(level.chapter).toBeGreaterThanOrEqual(1);
+      expect(level.chapter).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it("бот доигрывает каждый уровень до конца", () => {
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 15485863 });
+      let guard = level.moves + 10;
+      while (run.status === "playing" && guard-- > 0) {
+        const pair = hint(run);
+        if (!pair) break;
+        swap(run, pair[0], pair[1]);
+      }
+      expect(run.status !== "playing", `уровень ${level.id} застрял: ${run.status}, ходов ${run.movesLeft}`).toBe(true);
+      expect(Number.isFinite(run.score), `уровень ${level.id}: счёт NaN`).toBe(true);
+      expect(run.board.cells.filter((c) => !c).length, `уровень ${level.id}: дыры после бота`).toBe(0);
+    }
+  });
+
+  it("после любого хода на поле есть хотя бы один ход", () => {
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 2237 });
+      let guard = level.moves;
+      while (run.status === "playing" && guard-- > 0) {
+        const pair = hint(run);
+        if (!pair) break;
+        swap(run, pair[0], pair[1]);
+        if (run.status === "playing") expect(hint(run), `уровень ${level.id}: тупик на ходу ${level.moves - guard}`).not.toBeNull();
+      }
+    }
+  });
+
+  it("цель «собрать» требует цвет, который вообще спавнится", () => {
+    for (const level of LEVELS) {
+      for (const o of level.objectives) {
+        if (o.type !== "collect") continue;
+        expect(level.kinds, `уровень ${level.id}: цель по ${o.kind}, а в наборе цветов его нет`).toContain(o.kind);
+      }
+    }
+  });
+
+  it("уровень с ингредиентом стартует со светящейся фишкой в шахте", () => {
+    for (const level of LEVELS) {
+      if (!level.objectives.some((o) => o.type === "ingredient")) continue;
+      const run = createRun(level, { seed: level.id * 6151 });
+      const lanes = new Set((level.ingredientCells ?? []).map(([, c]) => c));
+      const flying = run.board.cells.filter((cell, i) => cell?.ingredient && lanes.has(i % run.board.cols));
+      expect(flying.length, `уровень ${level.id}: ни одного ингредиента на поле`).toBeGreaterThan(0);
+    }
+  });
+
+  it("шахта ингредиента не перекрыта твёрдым блокером", () => {
+    const solid = new Set(["stone", "crate", "chains"]);
+    for (const level of LEVELS) {
+      const blocked = new Set<string>();
+      for (const spec of level.blockers ?? []) {
+        if (!solid.has(spec.kind)) continue;
+        for (const [r, c] of spec.cells) blocked.add(`${r}:${c}`);
+      }
+      for (const [startRow, col] of level.ingredientCells ?? []) {
+        for (let r = startRow; r < level.rows; r++) {
+          expect(blocked.has(`${r}:${col}`), `уровень ${level.id}: шахта ${col} забита на строке ${r}`).toBe(false);
+        }
+      }
+    }
+  });
+});

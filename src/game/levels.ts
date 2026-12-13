@@ -1,0 +1,368 @@
+import type { BlockerKind, LevelDef, TileKind } from "./types";
+
+export interface ChapterDef {
+  id: number;
+  name: string;
+  subtitle: string;
+  /** Градиент карты главы и тон фона поля. */
+  sky: [number, number];
+  accent: number;
+}
+
+export const CHAPTERS: ChapterDef[] = [
+  { id: 1, name: "Заколдованный сад", subtitle: "Яблоки, розы и первый лёд", sky: [0x7ad4ff, 0x2f8f5e], accent: 0x46c02f },
+  { id: 2, name: "Башня принцесс", subtitle: "Замки и ящики", sky: [0xffd1f0, 0xa05ad6], accent: 0xf2b21a },
+  { id: 3, name: "Лес лесоруба", subtitle: "Цепи и камень", sky: [0xbfe9a8, 0x1f5c3a], accent: 0x8a5a2b },
+  { id: 4, name: "Пещера дракона", subtitle: "Слизь и узкие поля", sky: [0xffb27a, 0x5c1f2a], accent: 0xe5342f },
+  { id: 5, name: "Замок теней", subtitle: "Ингредиенты и всё сразу", sky: [0xc9b6ff, 0x241238], accent: 0xa05ad6 },
+];
+
+const GARDEN: TileKind[] = ["apple", "rose", "potion", "key", "mirror"];
+const TOWER: TileKind[] = ["apple", "crown", "mirror", "key", "potion", "wand"];
+const FOREST: TileKind[] = ["apple", "crown", "mirror", "key", "potion", "wand", "rose"];
+const CAVE: TileKind[] = ["apple", "mirror", "key", "potion", "wand", "rose"];
+const CASTLE: TileKind[] = ["apple", "crown", "mirror", "key", "potion", "wand", "rose"];
+
+type Cells = [number, number][];
+
+function rect(r0: number, c0: number, r1: number, c1: number): Cells {
+  const out: Cells = [];
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) out.push([r, c]);
+  return out;
+}
+
+function band(cols: number, row: number): Cells {
+  const out: Cells = [];
+  for (let c = 0; c < cols; c++) out.push([row, c]);
+  return out;
+}
+
+function columns(cols: number, rows: number, picks: number[]): Cells {
+  const out: Cells = [];
+  for (const c of picks) {
+    if (c < 0 || c >= cols) continue;
+    for (let r = 0; r < rows; r++) out.push([r, c]);
+  }
+  return out;
+}
+
+function frame(rows: number, cols: number): Cells {
+  const out: Cells = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (r === 0 || c === 0 || r === rows - 1 || c === cols - 1) out.push([r, c]);
+    }
+  }
+  return out;
+}
+
+function checker(rows: number, cols: number, parity = 0): Cells {
+  const out: Cells = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if ((r + c) % 2 === parity) out.push([r, c]);
+  return out;
+}
+
+function diamond(rows: number, cols: number, radius: number): Cells {
+  const cr = (rows - 1) / 2;
+  const cc = (cols - 1) / 2;
+  const out: Cells = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (Math.abs(r - cr) + Math.abs(c - cc) <= radius) out.push([r, c]);
+    }
+  }
+  return out;
+}
+
+function every(cells: Cells, step: number): Cells {
+  return cells.filter((_, i) => i % step === 0);
+}
+
+function blocker(kind: BlockerKind, cells: Cells, layers?: number) {
+  return { kind, cells, layers };
+}
+
+interface Shape {
+  rows: number;
+  cols: number;
+  moves: number;
+  kinds: TileKind[];
+  objectives: LevelDef["objectives"];
+  blockers?: LevelDef["blockers"];
+  ingredientCells?: Cells;
+  slime?: { perMove: number };
+  hint?: string;
+}
+
+function make(id: number, chapter: number, name: string, shape: Shape): LevelDef {
+  return { id, chapter, name, ...shape };
+}
+
+/**
+ * 40 уровней. Механики открываются по главам: лёд → замки → ящики → цепи и камень
+ * → слизь → ингредиенты. Каждые 8 уровней — финал главы с плотным полем.
+ */
+export const LEVELS: LevelDef[] = [
+  // ── Глава 1. Заколдованный сад ────────────────────────────────────────────
+  make(1, 1, "Первая грядка", {
+    rows: 7, cols: 7, moves: 22, kinds: GARDEN.slice(0, 4),
+    objectives: [{ type: "collect", kind: "apple", count: 20 }],
+    hint: "Собери 20 яблок. Собирай по три и больше.",
+  }),
+  make(2, 1, "Роса на розах", {
+    rows: 7, cols: 7, moves: 24, kinds: GARDEN.slice(0, 4),
+    objectives: [{ type: "collect", kind: "rose", count: 24 }],
+  }),
+  make(3, 1, "Ледяная клумба", {
+    rows: 8, cols: 8, moves: 24, kinds: GARDEN,
+    objectives: [{ type: "blocker", kind: "ice", count: 16 }],
+    blockers: [blocker("ice", checker(8, 8, 0), 1)],
+    hint: "Лёд трескается, если совпадение случилось прямо под ним.",
+  }),
+  make(4, 1, "Четыре в ряд", {
+    rows: 8, cols: 8, moves: 22, kinds: GARDEN,
+    objectives: [{ type: "collect", kind: "potion", count: 34 }],
+    hint: "Собери линию из четырёх — получишь ракету.",
+  }),
+  make(5, 1, "Квадрат силы", {
+    rows: 8, cols: 8, moves: 24, kinds: GARDEN,
+    objectives: [{ type: "blocker", kind: "ice", count: 16 }],
+    blockers: [blocker("ice", rect(2, 2, 5, 5), 2)],
+    hint: "Квадрат 2×2 рождает бомбу.",
+  }),
+  make(6, 1, "Садовый сторож", {
+    rows: 8, cols: 8, moves: 26, kinds: GARDEN,
+    objectives: [{ type: "collect", kind: "key", count: 34 }, { type: "blocker", kind: "lock", count: 6 }],
+    blockers: [blocker("lock", [[2, 2], [2, 5], [5, 2], [5, 5], [3, 3], [4, 4]])],
+  }),
+  make(7, 1, "Угол и крест", {
+    rows: 9, cols: 9, moves: 26, kinds: GARDEN,
+    objectives: [{ type: "score", target: 38000 }],
+    blockers: [blocker("ice", diamond(9, 9, 3), 1)],
+    hint: "Угол L даёт супер-ракету: сносит ряд и столбец целиком.",
+  }),
+  make(8, 1, "Королева сада", {
+    rows: 9, cols: 9, moves: 28, kinds: GARDEN,
+    objectives: [{ type: "collect", kind: "apple", count: 46 }, { type: "collect", kind: "rose", count: 46 }],
+    blockers: [blocker("lock", frame(9, 9).filter((_, i) => i % 3 === 0)), blocker("ice", checker(9, 9, 1), 1)],
+  }),
+
+  // ── Глава 2. Башня принцесс ───────────────────────────────────────────────
+  make(9, 2, "Лестница", {
+    rows: 9, cols: 7, moves: 26, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "crate", count: 10 }],
+    blockers: [blocker("crate", columns(7, 9, [1, 3, 5]).filter((_, i) => i % 2 === 0), 2)],
+    hint: "Ящик крошится за два удара: совпадение рядом или взрыв.",
+  }),
+  make(10, 2, "Зеркальный холл", {
+    rows: 8, cols: 8, moves: 26, kinds: TOWER,
+    objectives: [{ type: "collect", kind: "mirror", count: 30 }],
+    blockers: [blocker("ice", columns(8, 8, [0, 7]), 2)],
+  }),
+  make(11, 2, "Пять в ряд", {
+    rows: 9, cols: 9, moves: 26, kinds: TOWER,
+    objectives: [{ type: "collect", kind: "crown", count: 42 }],
+    hint: "Линия из пяти — призма. Меняй её с любым цветом, и цвет исчезнет.",
+  }),
+  make(12, 2, "Тюрьма стражи", {
+    rows: 9, cols: 9, moves: 30, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "lock", count: 16 }],
+    blockers: [blocker("lock", every(checker(9, 9, 0), 2))],
+    hint: "Замок держит два удара: сначала трескается, потом падает.",
+  }),
+  make(13, 2, "Кладовая", {
+    rows: 9, cols: 8, moves: 28, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "crate", count: 10 }, { type: "collect", kind: "potion", count: 22 }],
+    blockers: [blocker("crate", rect(3, 2, 5, 5), 2)],
+  }),
+  make(14, 2, "Бал-маскарад", {
+    rows: 9, cols: 9, moves: 28, kinds: TOWER,
+    objectives: [{ type: "score", target: 18000 }],
+    blockers: [blocker("bubble", diamond(9, 9, 2), 1)],
+    hint: "Пузырь лопается от совпадения по соседству.",
+  }),
+  make(15, 2, "Комната пряжи", {
+    rows: 10, cols: 8, moves: 30, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "ice", count: 26 }, { type: "blocker", kind: "lock", count: 3 }],
+    blockers: [blocker("ice", rect(0, 0, 3, 7), 2), blocker("lock", [[6, 2], [6, 5], [7, 2], [7, 5]])],
+  }),
+  make(16, 2, "Принцесса-дракон", {
+    rows: 9, cols: 9, moves: 32, kinds: TOWER,
+    objectives: [{ type: "collect", kind: "mirror", count: 42 }, { type: "collect", kind: "crown", count: 42 }],
+    blockers: [blocker("crate", [[0, 0], [0, 8], [8, 0], [8, 8]], 2), blocker("bubble", every(checker(9, 9, 1), 3), 1)],
+  }),
+
+  // ── Глава 3. Лес лесоруба ─────────────────────────────────────────────────
+  make(17, 3, "Просека", {
+    rows: 9, cols: 9, moves: 26, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "chains", count: 2 }],
+    blockers: [blocker("chains", band(9, 4), 1)],
+    hint: "Цепи держат клетку пустой — взрыви их ракетой.",
+  }),
+  make(18, 3, "Валун", {
+    rows: 9, cols: 9, moves: 28, kinds: FOREST,
+    objectives: [{ type: "collect", kind: "key", count: 22 }],
+    blockers: [blocker("stone", [[2, 2], [2, 6], [6, 2], [6, 6], [4, 4]])],
+    hint: "Камень не разрушается никогда — он меняет физику падения.",
+  }),
+  make(19, 3, "Смоляные котлы", {
+    rows: 9, cols: 9, moves: 28, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "slime", count: 8 }],
+    blockers: [blocker("slime", [[4, 4], [3, 3], [5, 5]], 1)],
+    slime: { perMove: 1 },
+    hint: "Слизь расползается каждый ход. Не давай ей занять всё поле.",
+  }),
+  make(20, 3, "Паутина стволов", {
+    rows: 10, cols: 9, moves: 30, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "chains", count: 3 }, { type: "collect", kind: "wand", count: 20 }],
+    blockers: [blocker("chains", columns(9, 10, [2, 6]), 1)],
+  }),
+  make(21, 3, "Завал", {
+    rows: 10, cols: 9, moves: 30, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "crate", count: 12 }, { type: "blocker", kind: "chains", count: 2 }],
+    blockers: [blocker("crate", checker(10, 9, 0).slice(0, 22), 2), blocker("chains", band(9, 9), 1)],
+  }),
+  make(22, 3, "Топь", {
+    rows: 9, cols: 9, moves: 32, kinds: FOREST,
+    objectives: [{ type: "score", target: 19000 }],
+    blockers: [blocker("slime", diamond(9, 9, 2), 1), blocker("stone", [[0, 0], [0, 8], [8, 0], [8, 8]])],
+    slime: { perMove: 2 },
+  }),
+  make(23, 3, "Волчья тропа", {
+    rows: 11, cols: 7, moves: 30, kinds: FOREST,
+    objectives: [{ type: "collect", kind: "potion", count: 26 }],
+    blockers: [blocker("ice", columns(7, 11, [0, 6]), 2), blocker("chains", [[5, 3]], 1)],
+  }),
+  make(24, 3, "Медвежий берлог", {
+    rows: 10, cols: 10, moves: 34, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "chains", count: 2 }, { type: "blocker", kind: "crate", count: 10 }],
+    blockers: [blocker("chains", rect(4, 4, 5, 5), 1), blocker("crate", frame(10, 10).filter((_, i) => i % 2 === 0), 2)],
+  }),
+
+  // ── Глава 4. Пещера дракона ───────────────────────────────────────────────
+  make(25, 4, "Первое дыхание", {
+    rows: 9, cols: 9, moves: 28, kinds: CAVE,
+    objectives: [{ type: "blocker", kind: "slime", count: 20 }],
+    blockers: [blocker("slime", rect(3, 3, 5, 5), 1)],
+    slime: { perMove: 2 },
+  }),
+  make(26, 4, "Узкий ход", {
+    rows: 12, cols: 6, moves: 30, kinds: CAVE,
+    objectives: [{ type: "collect", kind: "apple", count: 42 }],
+    blockers: [blocker("stone", columns(6, 12, [0, 5]), 1)],
+  }),
+  make(27, 4, "Лавовая ванна", {
+    rows: 10, cols: 10, moves: 32, kinds: CAVE,
+    objectives: [{ type: "blocker", kind: "ice", count: 30 }, { type: "blocker", kind: "slime", count: 8 }],
+    blockers: [blocker("ice", checker(10, 10, 0), 2), blocker("slime", [[0, 0], [0, 9], [9, 0], [9, 9]], 1)],
+    slime: { perMove: 1 },
+  }),
+  make(28, 4, "Сокровищница", {
+    rows: 10, cols: 10, moves: 30, kinds: CAVE,
+    objectives: [{ type: "collect", kind: "key", count: 36 }, { type: "score", target: 24000 }],
+    blockers: [blocker("crate", diamond(10, 10, 2), 2)],
+  }),
+  make(29, 4, "Клетка героя", {
+    rows: 11, cols: 9, moves: 34, kinds: CAVE,
+    objectives: [{ type: "blocker", kind: "lock", count: 16 }],
+    blockers: [blocker("lock", every(checker(11, 9, 1), 2)), blocker("chains", [[5, 4]], 1)],
+  }),
+  make(30, 4, "Драконий зев", {
+    rows: 11, cols: 11, moves: 34, kinds: CAVE,
+    objectives: [{ type: "blocker", kind: "slime", count: 24 }],
+    blockers: [blocker("slime", diamond(11, 11, 3), 1), blocker("stone", [[0, 0], [0, 10], [10, 0], [10, 10]])],
+    slime: { perMove: 3 },
+    hint: "Держи слизь в центре и жги её бомбами.",
+  }),
+  make(31, 4, "Раскалённый свод", {
+    rows: 10, cols: 10, moves: 32, kinds: CAVE,
+    objectives: [{ type: "collect", kind: "mirror", count: 32 }, { type: "blocker", kind: "chains", count: 3 }],
+    blockers: [blocker("chains", band(10, 3).concat(band(10, 6) as [number, number][]), 1)],
+  }),
+  make(32, 4, "Дракон", {
+    rows: 11, cols: 11, moves: 38, kinds: CAVE,
+    objectives: [{ type: "score", target: 28000 }, { type: "blocker", kind: "crate", count: 12 }],
+    blockers: [blocker("crate", checker(11, 11, 0).slice(0, 30), 2), blocker("slime", [[5, 5]], 1)],
+    slime: { perMove: 2 },
+  }),
+
+  // ── Глава 5. Замок теней ──────────────────────────────────────────────────
+  make(33, 5, "Первый ключ", {
+    rows: 9, cols: 9, moves: 24, kinds: CASTLE,
+    objectives: [{ type: "ingredient", count: 1 }],
+    ingredientCells: [[0, 4]],
+    blockers: [blocker("ice", [[6, 1], [6, 2], [6, 3], [6, 5], [6, 6], [6, 7]], 2)],
+    hint: "Спускай светящуюся фишку вниз, подчищая ряды под ней.",
+  }),
+  make(34, 5, "Лестница вниз", {
+    rows: 9, cols: 9, moves: 30, kinds: CASTLE,
+    objectives: [{ type: "ingredient", count: 2 }],
+    ingredientCells: [[0, 2], [0, 6]],
+    blockers: [blocker("stone", columns(9, 9, [4]), 1)],
+  }),
+  make(35, 5, "Зеркальный лабиринт", {
+    rows: 9, cols: 10, moves: 32, kinds: CASTLE,
+    objectives: [{ type: "ingredient", count: 2 }, { type: "blocker", kind: "bubble", count: 12 }],
+    // Пузыри ложатся на шахматную решётку и время от времени попадают на
+    // нулевую строку столбца; там ингредиент не родится, поэтому шахты выбраны
+    // по свободным от пузырей колонкам.
+    ingredientCells: [[0, 2], [0, 6]],
+    blockers: [blocker("bubble", every(checker(9, 10, 0), 2), 1)],
+  }),
+  make(36, 5, "Тронный зал", {
+    rows: 10, cols: 10, moves: 32, kinds: CASTLE,
+    objectives: [{ type: "collect", kind: "crown", count: 30 }, { type: "blocker", kind: "lock", count: 7 }],
+    blockers: [blocker("lock", diamond(10, 10, 2)), blocker("chains", rect(0, 0, 0, 2), 1)],
+  }),
+  make(37, 5, "Пепел и слизь", {
+    rows: 11, cols: 10, moves: 34, kinds: CASTLE,
+    objectives: [{ type: "blocker", kind: "slime", count: 28 }, { type: "score", target: 22000 }],
+    blockers: [blocker("slime", checker(11, 10, 1), 1)],
+    slime: { perMove: 3 },
+  }),
+  make(38, 5, "Двенадцать узников", {
+    rows: 10, cols: 11, moves: 40, kinds: CASTLE,
+    objectives: [{ type: "ingredient", count: 2 }],
+    ingredientCells: [[0, 1], [0, 5], [0, 9]],
+    // Ящики обходят шахты 1, 5 и 9: сквозь них ингредиент не пролетит.
+    blockers: [blocker("crate", rect(4, 3, 6, 4).concat(rect(4, 6, 6, 7)), 1), blocker("stone", [[0, 3], [0, 7]])],
+  }),
+  make(39, 5, "Последняя свеча", {
+    rows: 12, cols: 11, moves: 38, kinds: CASTLE,
+    objectives: [
+      { type: "blocker", kind: "ice", count: 19 },
+      { type: "blocker", kind: "chains", count: 2 },
+      { type: "collect", kind: "rose", count: 42 },
+    ],
+    blockers: [
+      blocker("ice", columns(11, 12, [1, 9]), 2),
+      blocker("chains", rect(5, 4, 6, 6), 1),
+    ],
+  }),
+  make(40, 5, "Тень замка", {
+    rows: 11, cols: 11, moves: 42, kinds: CASTLE,
+    objectives: [
+      { type: "ingredient", count: 1 },
+      { type: "blocker", kind: "slime", count: 16 },
+      { type: "score", target: 24000 },
+    ],
+    ingredientCells: [[0, 3], [0, 8]],
+    blockers: [
+      blocker("slime", diamond(11, 11, 3), 1),
+      blocker("stone", [[0, 0], [0, 10], [10, 0], [10, 10], [5, 5]], 1),
+      blocker("lock", frame(11, 11).filter(([, c], i) => i % 4 === 0 && c !== 3 && c !== 8)),
+    ],
+    slime: { perMove: 2 },
+    hint: "Финал главы: три цели сразу. Комбинуй призму с бомбой.",
+  }),
+];
+
+export const LEVELS_PER_CHAPTER = 8;
+
+export function levelsOfChapter(chapter: number): LevelDef[] {
+  return LEVELS.filter((l) => l.chapter === chapter);
+}
+
+export function getLevel(id: number): LevelDef | undefined {
+  return LEVELS.find((l) => l.id === id);
+}
