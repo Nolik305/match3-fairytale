@@ -2,7 +2,8 @@
  * Нарезает сгенерированные AI-листы на отдельные спрайты и собирает атласы Phaser.
  *
  * Белый фон убирается flood-fill'ом от границы, поэтому белые блики *внутри*
- * спрайта выживают — они не соединены с фоном.
+ * спрайта выживают — они не соединены с фоном. Лист с `atlas: false` даёт только
+ * файлы в public/assets/sprites (декор карты нужен DOM, а не Phaser).
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join, basename } from "node:path";
@@ -50,6 +51,21 @@ const SHEETS = [
       "ic_gift", "ic_trophy", "ic_chest", "ic_bolt",
     ],
     group: "icons",
+  },
+  {
+    // Декор карты живёт только в DOM, атлас Phaser ему не нужен: <img> по URL.
+    // grounded — сажать в землю: контактная тень и град цвета под фон главы.
+    file: "decor_garden.png",
+    cols: 4,
+    rows: 2,
+    size: 160,
+    names: [
+      "dc_tree", "dc_rose", "dc_lantern", "dc_shroom",
+      "dc_fence", "dc_fountain", "dc_willow", "dc_arch",
+    ],
+    group: "decor",
+    atlas: false,
+    grounded: true,
   },
 ];
 
@@ -224,8 +240,77 @@ function resize(src, tw, th) {
   return out;
 }
 
-/** Полочная упаковка: кадры в высоту сортируем и укладываем строками. */
-function pack(frames, atlasWidth = 1024, padding = 2) {
+/**
+ * Посадка объекта в землю: контактная тень-овал под низом, нижняя кромка
+ * притапливается в газон и цвет graded по высоте (верх светлее и теплее, низ
+ * уходит в зелень фона). Вырезанный из листа объект без этого читается наклейкой.
+ */
+function groundSprite(png) {
+  const { width: w, height: h, data } = png;
+  let minX = w, maxX = -1, minY = h, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] > 200) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return png;
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  const cx = (minX + maxX) / 2;
+  const cy = maxY - bh * 0.02;
+  const rx = bw * 0.56;
+  const ry = Math.max(4, bw * 0.15);
+  const sr = 18;
+  const sg = 52;
+  const sb = 26;
+
+  for (let y = 0; y < h; y++) {
+    // град: сверху немного подсвечиваем, снизу уводим в цвет травы
+    const t = (y - minY) / Math.max(1, bh - 1);
+    const k = Math.max(0, Math.min(1, t));
+    const gr = 1.05 - 0.2 * k;
+    const gg = 1.03 - 0.1 * k;
+    const gb = 0.99 - 0.22 * k;
+    const melt = k > 0.86 ? 1 - ((k - 0.86) / 0.14) * 0.45 : 1;
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      const body = data[p + 3] / 255;
+      let a = body * melt;
+      let r = data[p];
+      let g = data[p + 1];
+      let b = data[p + 2];
+
+      const dx = (x - cx) / rx;
+      const dy = (y - cy) / ry;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < 1.35) {
+        const sa = 0.36 * Math.max(0, Math.min(1, (1.35 - d) / 0.75)) * (1 - a);
+        if (sa > 0) {
+          const na = a + sa;
+          r = (r * a + sr * sa) / na;
+          g = (g * a + sg * sa) / na;
+          b = (b * a + sb * sa) / na;
+          a = na;
+        }
+      }
+
+      if (a > 0) {
+        data[p] = Math.max(0, Math.min(255, Math.round(r * gr)));
+        data[p + 1] = Math.max(0, Math.min(255, Math.round(g * gg)));
+        data[p + 2] = Math.max(0, Math.min(255, Math.round(b * gb)));
+      }
+      data[p + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+    }
+  }
+  return png;
+}
+
+/** Полочная упаковка: кадры в высоту сортируем и укладываем строками. */function pack(frames, atlasWidth = 1024, padding = 2) {
   const sorted = [...frames].sort((a, b) => b.height - a.height);
   const rows = [];
   let cx = padding, cy = padding, rowH = 0;
@@ -303,7 +388,9 @@ for (const sheet of SHEETS) {
         continue;
       }
       const cropped = cropCell(png, alpha, box);
-      const side = Math.max(cropped.width, cropped.height);
+      // Под контактную тень нужен запас по низу кадра, иначе тень резалась краем.
+      const pad = sheet.grounded ? Math.round(sheet.size * 0.18) : 0;
+      const side = Math.max(cropped.width, cropped.height) + pad;
       const square = new PNG({ width: side, height: side });
       const ox = Math.floor((side - cropped.width) / 2);
       const oy = Math.floor((side - cropped.height) / 2);
@@ -318,12 +405,14 @@ for (const sheet of SHEETS) {
         }
       }
       const final = resize(square, sheet.size, sheet.size);
+      if (sheet.grounded) groundSprite(final);
       writeFileSync(join(OUT_SPRITES, `${name}.png`), PNG.sync.write(final));
       frames.push({ name, width: sheet.size, height: sheet.size, png: final });
       report.push(`  ${name.padEnd(18)} ${sheet.size}px  заполнение ${(box.fill * 100).toFixed(1)}%`);
     }
   }
 
+  if (sheet.atlas === false) continue;
   if (!byGroup.has(sheet.group)) byGroup.set(sheet.group, []);
   byGroup.get(sheet.group).push(...frames);
 }

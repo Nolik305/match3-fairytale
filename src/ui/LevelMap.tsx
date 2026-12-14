@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import mapTrails from "./mapTrails.json";
 import { CHAPTERS, levelsOfChapter } from "../game/levels";
 import type { LevelDef } from "../game/types";
 import { chests } from "../meta/economy";
@@ -15,9 +16,112 @@ import { TopBar } from "./TopBar";
 
 type Open = null | "daily" | "shop" | "event" | "pass" | "settings";
 
-/** Положение узла на извилистой тропе главы: синус даёт «сказочную» дорожку. */
-function nodePos(i: number): { left: number; top: number } {
-  return { left: 50 + Math.sin(i * 1.05) * 30, top: 24 + i * 74 };
+/** Отступ первой фишки тропы: под шапкой главы (73px) остаётся зазор. */
+const TRAIL_TOP = 96;
+const TRAIL_STEP = 74;
+
+/** Глава → бесшовный тайл фона (tools/make-map-tile.mjs). Нет ключа — остаётся градиент. */
+const MAP_ART: Record<number, string> = { 1: "chapter1_garden" };
+
+/** Съёмка с тайла: линия тропы, её полуширина и карта типов земли по сетке. */
+type Trail = { outW: number; outH: number; cols: number; rows: number; ground: string; trail: number[]; half: number[] };
+const MAP_TRAIL = mapTrails as Record<string, Trail>;
+
+/** Ширина секции до первого замера: 390px минус mx-3, чтобы трога не прыгала на первом кадре. */
+const DESIGN_SECTION_W = 366;
+
+/** Декор главы: нарезан из raw_atlases/decor_*.mjs в public/assets/sprites. */
+const DECOR: Record<number, string[]> = {
+  1: ["dc_tree", "dc_rose", "dc_lantern", "dc_shroom", "dc_fence", "dc_fountain", "dc_willow", "dc_arch"],
+};
+
+/** Как «живёт» каждая декорация: крона качается, фонтан пульсирует, фонарь дышит светом. */
+const DECOR_ANIM: Record<string, string> = {
+  dc_tree: "dc-sway",
+  dc_willow: "dc-sway",
+  dc_rose: "dc-sway",
+  dc_arch: "dc-sway",
+  dc_fountain: "dc-bob",
+  dc_lantern: "dc-glow",
+  dc_shroom: "dc-bob",
+};
+
+const sprite = (name: string): string => `${import.meta.env.BASE_URL}assets/sprites/${name}.png`;
+
+/** Детерминированный шум: один уровень всегда в одном месте, без пересъёмки при ре-рендере. */
+function rand(seed: number): number {
+  const x = Math.sin(seed * 127.1) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** Положение узла: раньше — синус, теперь по нарисованной тропе (см. nodePos). */
+const TRAIL_FALLBACK = 30;
+
+/**
+ * Обход кругового массива: тайл замкнут по вертикали, тропу интерполием по
+ * т ∈ [0,1) без разрыва на шве.
+ */
+function cycle(arr: number[], t: number): number {
+  const n = arr.length;
+  const f = ((((t % 1) + 1) % 1) * n);
+  const i = Math.floor(f);
+  const k = f - i;
+  return arr[i] * (1 - k) + arr[(i + 1) % n] * k;
+}
+
+/** Тип земли в точке тайла: x — доля ширины секции, y — доля высоты тайла. */
+function groundAt(tr: Trail, x: number, y: number): string {
+  const c = Math.max(0, Math.min(tr.cols - 1, Math.floor((((x % 1) + 1) % 1) * tr.cols)));
+  const r = Math.max(0, Math.min(tr.rows - 1, Math.floor((((y % 1) + 1) % 1) * tr.rows)));
+  return tr.ground[r * tr.cols + c];
+}
+
+/** Доля высоты тайла, которую занимает позиция y внутри секции. */
+const tileT = (y: number, tileH: number): number => y / tileH;
+
+/** Узел центруется по left через margin, поэтому тропу снимаем с его центра. */
+const NODE_R = 31;
+
+/** Узел стоит на тропе: без данных главы остаётся синусоидальная дорожка. */
+function nodePos(i: number, tr: Trail | null, tileH: number): { left: number; top: number } {
+  const top = TRAIL_TOP + i * TRAIL_STEP;
+  if (!tr || !tileH) return { left: 50 + Math.sin(i * 1.05) * TRAIL_FALLBACK, top };
+  return { left: cycle(tr.trail, tileT(top + NODE_R, tileH)) * 100, top };
+}
+
+/**
+ * Посадка декора: только на траве/кустах, снаружи от тропы и целиком внутри
+ * секции. Нет подходящего пятна — в этом пролёте реквизита не будет: пустой
+ * газон выглядит естественно, дерево посреди пруда — нет.
+ */
+function decorSpot(
+  levelId: number,
+  tr: Trail,
+  tileH: number,
+  sectionW: number,
+  nodeTop: number,
+): { top: number; left: number; size: number; flip: boolean } | null {
+  const size = 58 + Math.round(rand(levelId * 5.3) * 36);
+  const w = size / sectionW;
+  const first = rand(levelId * 7.7) > 0.5 ? 1 : -1;
+  const y0 = nodeTop + TRAIL_STEP / 2;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const side = attempt % 2 === 0 ? first : -first;
+    const push = 0.02 + Math.floor(attempt / 2) * 0.1;
+    const y = y0 + (rand(levelId * 2.9 + attempt) - 0.5) * 26;
+    const t = tileT(y, tileH);
+    const x = cycle(tr.trail, t) + side * (cycle(tr.half, t) + w / 2 + push);
+    if (x - w / 2 < 0.03 || x + w / 2 > 0.97) continue;
+    const on = (px: number, py: number): boolean => {
+      const g = groundAt(tr, px, py);
+      return g === "." || g === "X";
+    };
+    const heel = t + size / 2 / tileH;
+    if (!on(x - w * 0.34, heel) || !on(x, heel) || !on(x + w * 0.34, heel)) continue;
+    if (!on(x, t - size / 2 / tileH)) continue;
+    return { top: y - size / 2, left: x * 100, size, flip: side > 0 };
+  }
+  return null;
 }
 
 function ChapterBlock({
@@ -35,38 +139,100 @@ function ChapterBlock({
 }) {
   const def = CHAPTERS.find((c) => c.id === chapter)!;
   const levels = levelsOfChapter(chapter);
-  const height = 24 + levels.length * 74 + 30;
+  const height = TRAIL_TOP + levels.length * TRAIL_STEP + 24;
   const [from, to] = def.sky;
   const css = (n: number): string => `#${n.toString(16).padStart(6, "0")}`;
+  const art = MAP_ART[chapter];
+  const tr = art ? MAP_TRAIL[art] ?? null : null;
+  const pool = DECOR[chapter] ?? DECOR[1];
+  const host = useRef<HTMLElement>(null);
+  // Ширина секции нужна, чтобы переводить пиксели тропы в проценты: тайл
+  // рисуется на всю ширину, поэтому его высота = ширина × пропорция PNG.
+  const [sectionW, setSectionW] = useState(DESIGN_SECTION_W);
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => setSectionW(Math.round(entries[0].contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const tileH = tr ? (sectionW * tr.outH) / tr.outW : 0;
+
   return (
-    <section className="relative mx-3 mb-4 overflow-hidden" style={{ height }}>
+    <section ref={host} className="relative mx-3 mb-4 overflow-hidden" style={{ height }}>
       <div
         className="absolute inset-0 rounded-[34px]"
-        style={{ background: `linear-gradient(180deg, ${css(from)}22 0%, ${css(to)}55 100%), rgba(22,13,43,0.55)` }}
+        style={{ background: `linear-gradient(180deg, ${css(from)}33 0%, ${css(to)}55 100%), rgba(255,255,255,0.35)` }}
       />
+      {art && (
+        <>
+          <div
+            className="chapter-art absolute inset-0 rounded-[34px]"
+            style={{ backgroundImage: `url(${import.meta.env.BASE_URL}assets/map/${art}.png)` }}
+          />
+          <div className="chapter-tint absolute inset-0 rounded-[34px]" style={{ background: `linear-gradient(180deg, ${css(from)}, ${css(to)})` }} />
+          <div className="chapter-scrim absolute inset-0 rounded-[34px]" />
+          <div className="chapter-sheen absolute inset-0 rounded-[34px]" />
+          {[0, 1, 2, 3].map((m) => (
+            <span
+              key={m}
+              className="mote"
+              style={{
+                left: `${8 + rand(chapter * 11 + m) * 84}%`,
+                top: TRAIL_TOP + rand(chapter * 17 + m) * (height - TRAIL_TOP - 40),
+                animationDelay: `${(rand(chapter * 23 + m) * 6).toFixed(2)}s`,
+              }}
+            />
+          ))}
+          {tr &&
+            levels.slice(0, -1).map((level, i) => {
+              const spot = decorSpot(level.id, tr, tileH, sectionW, nodePos(i, tr, tileH).top);
+              if (!spot) return null;
+              const kind = pool[Math.floor(rand(level.id * 9.1) * pool.length) % pool.length];
+              return (
+                <span
+                  key={`d${level.id}`}
+                  className="decor"
+                  style={{
+                    top: spot.top,
+                    left: `${spot.left}%`,
+                    width: spot.size,
+                    marginLeft: -spot.size / 2,
+                    transform: spot.flip ? "scaleX(-1)" : undefined,
+                  }}
+                >
+                  <img src={sprite(kind)} alt="" className={DECOR_ANIM[kind]} draggable={false} />
+                </span>
+              );
+            })}
+        </>
+      )}
       <header className="chapter-head relative z-10 mx-auto w-fit" style={{ background: `linear-gradient(180deg, ${css(from)}, ${css(to)})` }}>
         <div className="text-[18px]">{def.name}</div>
         <div className="text-[12px] opacity-80">{def.subtitle}</div>
       </header>
       <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden>
+        {/* Пунктир — только намёк на маршрут: под ним уже нарисована тропа, две
+            жирные линии читались как две разные дорожки. */}
         <polyline
-          points={levels.map((_, i) => `${nodePos(i).left},${nodePos(i).top}`).join(" ")}
+          points={levels.map((_, i) => `${nodePos(i, tr, tileH).left},${nodePos(i, tr, tileH).top + NODE_R}`).join(" ")}
           fill="none"
-          stroke="rgba(255,233,168,0.45)"
-          strokeWidth={2.5}
-          strokeDasharray="4 4"
+          stroke="rgba(122,84,44,0.42)"
+          strokeWidth={2}
+          strokeDasharray="3 7"
+          strokeLinecap="round"
           vectorEffect="non-scaling-stroke"
         />
       </svg>
       {levels.map((level, i) => {
         const isOpen = level.id <= unlocked;
         const done = (stars[level.id] ?? 0) > 0;
-        const { left, top } = nodePos(i);
+        const { left, top } = nodePos(i, tr, tileH);
         return (
           <button
             key={level.id}
             className={`node absolute z-10 ${done ? "node-done" : ""} ${!isOpen ? "node-lock" : ""} ${level.id === current && isOpen ? "node-now" : ""}`}
-            style={{ left: `${left}%`, top, transform: "translateX(-50%)" }}
+            style={{ left: `${left}%`, top }}
             disabled={!isOpen}
             onClick={() => onPlay(level)}
             title={isOpen ? level.name : "Пройди предыдущий уровень"}
@@ -99,10 +265,10 @@ function Action({
   onClick: () => void;
   tone?: "gold" | "candy" | "mint" | "sky";
 }) {
-  const bg = { gold: "rgba(255,200,55,0.18)", candy: "rgba(255,95,162,0.18)", mint: "rgba(70,214,168,0.18)", sky: "rgba(122,212,255,0.18)" }[tone];
+  const bg = { gold: "rgba(255,180,0,0.32)", candy: "rgba(255,77,109,0.24)", mint: "rgba(47,191,79,0.24)", sky: "rgba(11,132,216,0.2)" }[tone];
   return (
     <button
-      className="relative grid h-[74px] w-full place-items-center rounded-[22px] border-2 border-white/20 text-[11px] font-black"
+      className="relative grid h-[74px] w-full place-items-center rounded-[22px] border-2 border-white/85 text-[11px] font-black text-ink shadow-[0_5px_10px_rgba(18,60,92,0.18)]"
       style={{ background: bg }}
       onClick={onClick}
     >
@@ -123,12 +289,15 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
   return (
     <div className="flex h-dvh flex-col">
       <header className="px-3 pt-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          {/* min-w-fit: на телефоне шапка валют уходит на вторую строку, а не
+              сжимает заголовок в нечитаемую колонку */}
+          <div className="min-w-fit flex-1">
             <h1 className="title-3d text-[22px] leading-none">Сказочные кристаллы</h1>
             <p className="text-[12px] opacity-70">★ {stars} · пройдено {state.wins}</p>
           </div>
           <TopBar
+            className="ml-auto"
             onAddCoins={() => setOpen("shop")}
             onAddEnergy={() => setOpen("shop")}
           />
@@ -150,9 +319,9 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
             <button
               key={gift.starsAt}
               className={`shine relative flex shrink-0 items-center gap-2 rounded-[20px] border-2 px-3 py-2 ${
-                ready && !claimed ? "hot-ring" : "border-white/15"
+                ready && !claimed ? "hot-ring" : "border-white/70"
               } ${claimed ? "opacity-45" : ""}`}
-              style={{ background: "rgba(13,6,28,0.5)" }}
+              style={{ background: "rgba(255,255,255,0.75)" }}
               disabled={!ready || claimed}
               onClick={() => {
                 dispatch({ t: "claimChest", starsAt: gift.starsAt, coins: gift.coins, gems: gift.gems });
@@ -191,7 +360,14 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
 
       <div className="no-scroll flex-1 overflow-y-auto pb-6">
         {CHAPTERS.map((c) => (
-          <ChapterBlock key={c.id} chapter={c.id} unlocked={state.level} current={state.level} stars={state.stars} onPlay={onPlay} />
+          <ChapterBlock
+            key={c.id}
+            chapter={c.id}
+            unlocked={state.level}
+            current={state.level}
+            stars={state.stars}
+            onPlay={onPlay}
+          />
         ))}
       </div>
 

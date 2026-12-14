@@ -15,6 +15,7 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "slice": "node tools/slice-atlas.mjs",
+    "maptile": "node tools/make-map-tile.mjs",
     "check:prod": "node tools/prod-check.mjs",
     "vk:check": "node tools/vk-deploy.mjs --check",
     "vk:auth": "node tools/vk-auth.mjs",
