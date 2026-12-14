@@ -6,7 +6,6 @@ import { chests } from "../meta/economy";
 import { totalStars } from "../meta/save";
 import { dailyPromos } from "../meta/events";
 import { useMeta } from "../meta/useMeta";
-import { hideVkLoading } from "../platform/vk";
 import { DailySheet } from "./sheets/DailySheet";
 import { EventSheet } from "./sheets/EventSheet";
 import { PassSheet } from "./sheets/PassSheet";
@@ -308,8 +307,6 @@ function Action({
 export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
   const { state, dispatch } = useMeta();
   const [open, setOpen] = useState<Open>(null);
-  // Первый кадр карты готов — нативный лоадер VK больше не нужен.
-  useEffect(() => hideVkLoading(), []);
   const stars = totalStars(state);
   const dailyAvailable = !state.dailyAt || new Date(state.dailyAt).toDateString() !== new Date().toDateString();
   const gifts = chests().filter((c) => c.starsAt <= stars + 15).slice(0, 5);
