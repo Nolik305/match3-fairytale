@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { TILES } from "../game/constants";
+import type { TileKind } from "../game/types";
 
 /**
  * Эффекты поля. Партиклы Phaser 4 переписаны относительно третьей версии, а
@@ -13,6 +15,7 @@ export const FX = {
   shard: "fx_shard",
   spark: "fx_spark",
   glow: "fx_glow",
+  petal: "fx_petal",
 } as const;
 
 function radial(ctx: CanvasRenderingContext2D, size: number, inner: string, outer: string): void {  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
@@ -69,9 +72,26 @@ export function buildFxTextures(scene: Phaser.Scene): void {
       ctx.restore();
     }
   });
+  // Лепесток розы: вытянутая капля, улетает, кувыркаясь, а не как искра.
+  make(FX.petal, 40, (ctx) => {
+    ctx.fillStyle = "rgba(255,255,255,1)";
+    ctx.beginPath();
+    ctx.moveTo(20, 2);
+    ctx.bezierCurveTo(34, 14, 30, 34, 20, 38);
+    ctx.bezierCurveTo(10, 34, 6, 14, 20, 2);
+    ctx.closePath();
+    ctx.fill();
+  });
 }
 
 type T = Phaser.Scene;
+
+/**
+ * Эффекты матча и комбо втрое медленнее скоростного минимума: взрывы успевали
+ * промелькнуть за один кадр, и было не разобрать, где что сработало. Движение
+ * (падения, свапы) не замедляется — только сами эффекты.
+ */
+export const FX_SLOW = 3;
 
 function tinted(scene: T, texture: string, x: number, y: number, color: number, size: number): Phaser.GameObjects.Image {
   const img = scene.add.image(x, y, texture).setTint(color).setBlendMode(Phaser.BlendModes.ADD);
@@ -95,7 +115,7 @@ export function pop(scene: T, x: number, y: number, color: number, size: number)
     targets: dot,
     scale: dot.scale * 1.9,
     alpha: 0,
-    duration: 260,
+    duration: 260 * FX_SLOW,
     ease: "Back.easeOut",
     onComplete: () => dot.destroy(),
   });
@@ -113,10 +133,211 @@ export function sparks(scene: T, x: number, y: number, color: number, count: num
       y: y + Math.sin(a) * reach * (1.1 + Math.random()) + reach * 0.5,
       angle: 220 * (i % 2 ? 1 : -1),
       alpha: 0,
-      duration: 340 + Math.random() * 220,
+      duration: (340 + Math.random() * 220) * FX_SLOW,
       ease: "Cubic.easeOut",
       onComplete: () => s.destroy(),
     });
+  }
+}
+
+/*
+ * Персональные эффекты матча: у каждой фишки свой характер взрыва и
+ * исчезновения — яблоко брызжет соком, зеркало колется стеклом, корона
+ * осыпается золотым конфетти, зелье пускает пузыри, палочка — звёздная пыль,
+ * роза роняет лепестки, ключ звенит металлом. Бюджет спрайтов на эффект
+ * сопоставим с прежним универсальным pop (6 объектов), каскады не проседают.
+ */
+
+function droplets(scene: T, x: number, y: number, color: number, count: number, cell: number): void {
+  for (let i = 0; i < count; i++) {
+    const a = -Math.PI / 2 + (i - (count - 1) / 2) * 0.55 + (Math.random() - 0.5) * 0.3;
+    const d = tinted(scene, FX.dot, x, y, color, cell * (0.18 + Math.random() * 0.14));
+    scene.tweens.add({
+      targets: d,
+      x: x + Math.cos(a) * cell * (0.8 + Math.random() * 0.6),
+      y: y + Math.sin(a) * cell * (0.9 + Math.random() * 0.5) + cell * 0.7,
+      alpha: 0,
+      duration: (360 + Math.random() * 180) * FX_SLOW,
+      ease: "Quad.easeIn",
+      onComplete: () => d.destroy(),
+    });
+  }
+}
+
+function confetti(scene: T, x: number, y: number, color: number, glow: number, count: number, cell: number): void {
+  for (let i = 0; i < count; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+    const c = tinted(scene, FX.shard, x, y, i % 2 ? color : glow, cell * (0.16 + Math.random() * 0.12));
+    c.setRotation(Math.random() * Math.PI);
+    scene.tweens.add({
+      targets: c,
+      x: x + Math.cos(a) * cell * 0.7,
+      y: y - cell * (0.7 + Math.random() * 0.7),
+      angle: c.angle + (Math.random() * 360 - 180),
+      alpha: 0,
+      duration: (420 + Math.random() * 240) * FX_SLOW,
+      ease: "Cubic.easeOut",
+      onComplete: () => c.destroy(),
+    });
+  }
+}
+
+function shatter(scene: T, x: number, y: number, glow: number, count: number, cell: number): void {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+    const s = tinted(scene, FX.shard, x, y, i % 2 ? glow : 0xffffff, cell * (0.2 + Math.random() * 0.16));
+    s.setRotation(a);
+    scene.tweens.add({
+      targets: s,
+      x: x + Math.cos(a) * cell * (1.0 + Math.random() * 0.5),
+      y: y + Math.sin(a) * cell * (1.0 + Math.random() * 0.5) + cell * 0.3,
+      angle: s.angle + (i % 2 ? 320 : -320),
+      alpha: 0,
+      duration: (340 + Math.random() * 200) * FX_SLOW,
+      ease: "Cubic.easeOut",
+      onComplete: () => s.destroy(),
+    });
+  }
+}
+
+function bubbles(scene: T, x: number, y: number, color: number, glow: number, count: number, cell: number): void {
+  for (let i = 0; i < count; i++) {
+    const bx = x + (Math.random() - 0.5) * cell * 0.8;
+    const b = tinted(scene, FX.ring, bx, y, i % 2 ? glow : color, cell * (0.16 + Math.random() * 0.14));
+    b.setBlendMode(Phaser.BlendModes.SCREEN);
+    scene.tweens.add({
+      targets: b,
+      x: bx + (Math.random() - 0.5) * cell * 0.4,
+      y: y - cell * (0.6 + Math.random() * 0.7),
+      scale: b.scale * 1.4,
+      alpha: 0,
+      duration: (420 + Math.random() * 260) * FX_SLOW,
+      ease: "Sine.easeOut",
+      onComplete: () => b.destroy(),
+    });
+  }
+}
+
+function stardust(scene: T, x: number, y: number, color: number, glow: number, count: number, cell: number): void {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const s = tinted(scene, FX.spark, x, y, i % 2 ? glow : color, cell * (0.18 + Math.random() * 0.12));
+    s.setRotation(Math.random() * Math.PI);
+    const r = cell * (0.9 + Math.random() * 0.6);
+    scene.tweens.add({
+      targets: s,
+      x: x + Math.cos(a) * r,
+      y: y + Math.sin(a) * r,
+      angle: s.angle + 220,
+      scale: s.scale * 0.3,
+      alpha: 0,
+      duration: (380 + Math.random() * 220) * FX_SLOW,
+      ease: "Cubic.easeOut",
+      onComplete: () => s.destroy(),
+    });
+  }
+}
+
+function petals(scene: T, x: number, y: number, color: number, glow: number, count: number, cell: number): void {
+  for (let i = 0; i < count; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6;
+    const p = tinted(scene, FX.petal, x, y, i % 2 ? glow : color, cell * (0.22 + Math.random() * 0.14));
+    p.setBlendMode(Phaser.BlendModes.NORMAL);
+    p.setRotation(Math.random() * Math.PI);
+    scene.tweens.add({
+      targets: p,
+      x: x + Math.cos(a) * cell * 0.8 + (Math.random() - 0.5) * cell * 0.4,
+      y: y + cell * (0.8 + Math.random() * 0.6),
+      angle: p.angle + (Math.random() * 540 - 270),
+      alpha: 0,
+      duration: (520 + Math.random() * 300) * FX_SLOW,
+      ease: "Sine.easeInOut",
+      onComplete: () => p.destroy(),
+    });
+  }
+}
+
+/** Взрыв конкретной фишки вместо универсального pop. */
+export function burstFor(scene: T, kind: TileKind, x: number, y: number, cell: number): void {
+  const { color, glow } = TILES[kind];
+  switch (kind) {
+    case "apple":
+      pop(scene, x, y, glow, cell);
+      droplets(scene, x, y, color, 6, cell);
+      break;
+    case "crown":
+      ring(scene, x, y, glow, cell * 0.6, 360);
+      confetti(scene, x, y, color, glow, 8, cell);
+      break;
+    case "mirror": {
+      const s = tinted(scene, FX.spark, x, y, 0xffffff, cell * 1.2);
+      s.setRotation(Math.random() * Math.PI);
+      scene.tweens.add({ targets: s, scale: s.scale * 1.8, alpha: 0, duration: 200 * FX_SLOW, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+      shatter(scene, x, y, glow, 7, cell);
+      break;
+    }
+    case "key":
+      ring(scene, x, y, glow, cell * 0.5, 240);
+      ring(scene, x, y, 0xffffff, cell * 0.3, 180);
+      sparks(scene, x, y, glow, 4, cell * 0.9);
+      break;
+    case "potion":
+      pop(scene, x, y, glow, cell * 0.9);
+      bubbles(scene, x, y, color, glow, 6, cell);
+      break;
+    case "wand":
+      stardust(scene, x, y, color, glow, 8, cell);
+      break;
+    case "rose":
+      pop(scene, x, y, glow, cell * 0.85);
+      petals(scene, x, y, color, glow, 6, cell);
+      break;
+  }
+}
+
+/**
+ * Сколько догорает самое долгое исчезновение (роза, 1,1 × 180·FX_SLOW).
+ * Падения и влёт в колонку стартуют не раньше, чем спрайты в ней догорели:
+ * иначе приземлившаяся фишка накрывает ещё играющуюся анимацию, и матч
+ * взрывается «под фишками».
+ */
+export const VANISH_MS = Math.round(180 * FX_SLOW * 1.1);
+
+/**
+ * Характерное исчезновение самого спрайта: яблоко плющится и выплёскивается,
+ * корона торжественно всплывает, зеркало колется с резким ростом, ключ
+ * переворачивается, зелье всплескивает вверх, палочка кувыркается, роза
+ * осыпается вниз. Уничтожает спрайт по завершении.
+ */
+export function tileVanish(scene: T, sprite: Phaser.GameObjects.Image, kind: TileKind | null, cascade: number): void {
+  const grow = 1.45 + Math.min(0.4, cascade * 0.05);
+  const dur = 180 * FX_SLOW;
+  const s = sprite.scale;
+  const done = (): void => sprite.destroy();
+  switch (kind) {
+    case "apple":
+      scene.tweens.add({ targets: sprite, scaleX: s * 1.35, scaleY: s * 0.55, alpha: 0, duration: dur, ease: "Quad.easeOut", onComplete: done });
+      break;
+    case "crown":
+      scene.tweens.add({ targets: sprite, y: sprite.y - sprite.displayHeight * 0.4, scale: s * grow, alpha: 0, duration: dur, ease: "Cubic.easeOut", onComplete: done });
+      break;
+    case "mirror":
+      scene.tweens.add({ targets: sprite, scale: s * (grow + 0.15), angle: 12, alpha: 0, duration: dur * 0.8, ease: "Back.easeIn", onComplete: done });
+      break;
+    case "key":
+      scene.tweens.add({ targets: sprite, angle: 180, scale: s * 0.6, alpha: 0, duration: dur, ease: "Cubic.easeIn", onComplete: done });
+      break;
+    case "potion":
+      scene.tweens.add({ targets: sprite, scaleX: s * 0.7, scaleY: s * 1.5, alpha: 0, duration: dur, ease: "Quad.easeOut", onComplete: done });
+      break;
+    case "wand":
+      scene.tweens.add({ targets: sprite, angle: 240, scale: s * grow, alpha: 0, duration: dur, ease: "Back.easeIn", onComplete: done });
+      break;
+    case "rose":
+      scene.tweens.add({ targets: sprite, angle: -40, scale: s * 1.1, y: sprite.y + sprite.displayHeight * 0.25, alpha: 0, duration: dur * 1.1, ease: "Sine.easeIn", onComplete: done });
+      break;
+    default:
+      scene.tweens.add({ targets: sprite, scale: s * grow, alpha: 0, angle: 25, duration: dur, ease: "Back.easeIn", onComplete: done });
   }
 }
 
@@ -127,7 +348,7 @@ export function ring(scene: T, x: number, y: number, color: number, radius: numb
     targets: r,
     scale: r.scale * 1.9,
     alpha: 0,
-    duration,
+    duration: duration * FX_SLOW,
     ease: "Cubic.easeOut",
     onComplete: () => r.destroy(),
   });
@@ -139,9 +360,9 @@ export function blast(scene: T, x: number, y: number, radius: number, color = 0x
   ring(scene, x, y, 0xffffff, radius * 0.6, 300);
   const glow = tinted(scene, FX.glow, x, y, color, radius * 2.6);
   glow.setBlendMode(Phaser.BlendModes.SCREEN);
-  scene.tweens.add({ targets: glow, alpha: 0, scale: glow.scale * 0.6, duration: 340, onComplete: () => glow.destroy() });
+  scene.tweens.add({ targets: glow, alpha: 0, scale: glow.scale * 0.6, duration: 340 * FX_SLOW, onComplete: () => glow.destroy() });
   sparks(scene, x, y, color, 10, radius * 0.7);
-  scene.cameras.main.shake(140, 0.006);
+  scene.cameras.main.shake(140 * FX_SLOW, 0.006);
 }
 
 /** Полоса ракеты: растягиваемый блик по ряду или колонке. */
@@ -153,7 +374,7 @@ export function beam(scene: T, x: number, y: number, len: number, horizontal: bo
     scaleX: horizontal ? len / bar.width : 0.02,
     scaleY: horizontal ? 0.02 : len / bar.height,
     alpha: 0,
-    duration: 280,
+    duration: 280 * FX_SLOW,
     ease: "Cubic.easeOut",
     onComplete: () => bar.destroy(),
   });
@@ -167,7 +388,7 @@ export function sparkle(scene: T, x: number, y: number, size: number, color = 0x
     angle: 90,
     scale: s.scale * 0.3,
     alpha: 0,
-    duration: 320,
+    duration: 320 * FX_SLOW,
     onComplete: () => s.destroy(),
   });
 }
@@ -247,7 +468,7 @@ export function flash(scene: T, color = 0xffffff, alpha = 0.35): void {
     .setAlpha(alpha)
     .setDepth(40)
     .setBlendMode(Phaser.BlendModes.ADD);
-  vanish(scene, rect, 260);
+  vanish(scene, rect, 260 * FX_SLOW);
 }
 
 /** Мягкое свечение под спецфишкой: зацикленный пульс, снимаемый вместе со спрайтом. */
