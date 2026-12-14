@@ -4,7 +4,7 @@ import { createBoard, findMatches, isSolid, isSwappable, at } from "./board";
 import { shapeForGroup, comboOf, blastOf } from "./specials";
 import { mulberry32 } from "./rng";
 import { LEVELS } from "./levels";
-import type { Board, LevelDef, RunState, SpecialKind, TileKind } from "./types";
+import type { Board, LevelDef, Pos, RunState, SpecialKind, TileKind } from "./types";
 
 const LETTER: Record<string, TileKind> = {
   a: "apple",
@@ -374,6 +374,43 @@ describe("блокеры", () => {
     expect(objectiveProgress(run)[0].done).toBe(1);
   });
 
+  it("фишка подо льдом не входит в совпадение", () => {
+    const board = boardOf(paint(base(7, 7), [[3, 1, "a"], [3, 2, "a"], [3, 3, "a"]]));
+    board.cells[3 * board.cols + 3]!.blocker = { kind: "ice", layers: 1 };
+    expect(findMatches(board)).toHaveLength(0);
+  });
+
+  it("лёд замораживает фишку: своп с ней не проходит", () => {
+    const level = levelOf(7, 7, {
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "blocker", kind: "ice", count: 1 }],
+      blockers: [{ kind: "ice", cells: [[3, 3]], layers: 2 }],
+    });
+    const run = createRun(level, { seed: 41 });
+    const frozen = at(run.board, 3, 3)!;
+    expect(isSwappable(frozen)).toBe(false);
+    expect(swap(run, { r: 3, c: 2 }, { r: 3, c: 3 })).toBe(false);
+    expect(at(run.board, 3, 3)!.id).toBe(frozen.id);
+    expect(at(run.board, 3, 2)!.blocker).toBeNull();
+  });
+
+  it("совпадение рядом снимает слой льда, не трогая фишку под ним", () => {
+    const level = levelOf(7, 7, {
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "blocker", kind: "ice", count: 1 }],
+      blockers: [{ kind: "ice", cells: [[3, 3]], layers: 2 }],
+    });
+    const run = createRun(level, { seed: 42 });
+    const under = at(run.board, 3, 3)!.id;
+    // Столбец 2 сводится к линии из трёх поворотом (3,1)↔(3,2); средний его
+    // клеткой является сосед льда, а сам лёд в линию не входит.
+    paintBoard(run.board, [[2, 2, "apple"], [3, 1, "apple"], [3, 2, "crown"], [4, 2, "apple"]]);
+    expect(swap(run, { r: 3, c: 1 }, { r: 3, c: 2 })).toBe(true);
+    expect(at(run.board, 3, 3)?.blocker?.layers).toBe(1);
+    expect(at(run.board, 3, 3)!.id).toBe(under);
+    expect(objectiveProgress(run)[0].done).toBe(0);
+  });
+
   it("цепы держат клетку пустой и не дают сквозь себя упасть", () => {
     const level: LevelDef = {
       ...baseLevel,
@@ -638,6 +675,39 @@ describe("кампейн", () => {
     }
   });
 
+  it("цель по блокерам берётся разбиваемыми клетками", () => {
+    // Замороженную фишку не повернуть и не поставить в линию, поэтому слой снимает
+    // только соседнее совпадение. Клетка, обставленная такими же блокерами со всех
+    // сторон, не разобьётся никогда — значит, цель должна накрываться достижимыми.
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 7927 });
+      const board = run.board;
+      const reachable = new Map<string, number>();
+      for (let r = 0; r < board.rows; r++) {
+        for (let c = 0; c < board.cols; c++) {
+          const cell = at(board, r, c);
+          const kind = cell?.blocker?.kind;
+          if (!kind || kind === "slime") continue;
+          const open = [
+            [-1, 0],
+            [1, 0],
+            [0, -1],
+            [0, 1],
+          ].some(([dr, dc]) => {
+            const n = at(board, r + dr, c + dc);
+            return !!n && !n.blocker;
+          });
+          if (open) reachable.set(kind, (reachable.get(kind) ?? 0) + 1);
+        }
+      }
+      for (const o of level.objectives) {
+        if (o.type !== "blocker" || o.kind === "slime") continue;
+        const can = reachable.get(o.kind) ?? 0;
+        expect(can, `уровень ${level.id}: ${o.kind} — разбиваемых ${can}, цель ${o.count}`).toBeGreaterThanOrEqual(o.count);
+      }
+    }
+  });
+
   it("ни один уровень не превращает поле в непроходимую решётку", () => {
     for (const level of LEVELS) {
       const run = createRun(level, { seed: level.id * 7927 });
@@ -720,5 +790,124 @@ describe("кампейн", () => {
         }
       }
     }
+  });
+});
+
+describe("аудит механики", () => {
+  const level9 = LEVELS.find((l) => l.id === 9)!;
+
+  function freePair(run: RunState): [Pos, Pos] {
+    const b = run.board;
+    for (let r = 0; r < b.rows; r++) {
+      for (let c = 0; c + 1 < b.cols; c++) {
+        const x = b.cells[r * b.cols + c];
+        const y = b.cells[r * b.cols + c + 1];
+        if (x?.kind && !x.blocker && y?.kind && !y.blocker) return [{ r, c }, { r, c: c + 1 }];
+      }
+    }
+    throw new Error("нет пары");
+  }
+
+  it("две супер-ракеты скрещиваются, а не откатывают своп", () => {
+    const run = createRun(level9, { seed: 11 });
+    const [a, b] = freePair(run);
+    put(run.board, a.r, a.c, "super");
+    put(run.board, b.r, b.c, "super");
+    const zone = comboOf(run.board, a, b, mulberry32(1));
+    expect(zone?.fx).toBe("blast5");
+    expect(swap(run, a, b)).toBe(true);
+    expect(run.events.some((e) => e.t === "swapBack")).toBe(false);
+    expect(run.events.filter((e) => e.t === "specialFire")).toHaveLength(2);
+  });
+
+  it("каждая пара спецфишек описана в таблице комбо", () => {
+    const kinds: SpecialKind[] = ["rocketH", "rocketV", "bomb", "prism", "super", "star"];
+    const board = createBoard(levelOf(7, 7), mulberry32(9));
+    const missing: string[] = [];
+    for (const sa of kinds) {
+      for (const sb of kinds) {
+        board.cells.forEach((c) => {
+          if (c) c.special = null;
+        });
+        board.cells[3 * board.cols + 3]!.special = sa;
+        board.cells[3 * board.cols + 4]!.special = sb;
+        if (!comboOf(board, { r: 3, c: 3 }, { r: 3, c: 4 }, mulberry32(4))) missing.push(`${sa}+${sb}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("комбо сносит ровно свою зону, а не два независимых взрыва поверх", () => {
+    const run = createRun(level9, { seed: 11 });
+    const [a, b] = freePair(run);
+    put(run.board, a.r, a.c, "prism");
+    put(run.board, b.r, b.c, "bomb");
+    const zone = comboOf(run.board, a, b, mulberry32(1))!;
+    expect(swap(run, a, b)).toBe(true);
+    const fires = run.events.filter((e) => e.t === "specialFire");
+    expect(fires).toHaveLength(2);
+    for (const f of fires) {
+      expect(f.t === "specialFire" ? f.affected.length : -1).toBe(zone.cells.length);
+    }
+  });
+
+  it("спецфишка растёт там, куда игрок поставил фишку", () => {
+    const run = createRun(levelOf(5, 5), { seed: 21 });
+    run.board = shapeBoard([[2, 0, "w"], [2, 2, "w"], [2, 3, "w"], [1, 1, "w"]]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    // w из (1,1) приезжает в (2,1) и достраивает линию из четырёх
+    expect(swap(run, { r: 1, c: 1 }, { r: 2, c: 1 })).toBe(true);
+    expect(at(run.board, 2, 1)?.special).toBe("rocketH");
+  });
+
+  it("звёзды считаются от потраченных ходов, а не от счёта", () => {
+    const lvl = levelOf(5, 5, { moves: 10, objectives: [{ type: "collect", kind: "apple", count: 1 }] });
+    const run = createRun(lvl, { seed: 1 });
+    run.board = shapeBoard([[2, 0, "a"], [2, 1, "a"], [1, 2, "a"]]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    run.movesLeft = 4; // будто шесть ходов уже потрачено
+    expect(swap(run, { r: 1, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    expect(run.status).toBe("won");
+    expect(run.score).toBeGreaterThan(6);
+    expect(run.stars).toBe(2); // 7 из 10: больше порога трёх, но в бюджете двух
+  });
+
+  it("взрыв засчитывает в цель и ту фишку, на которой стояла спецфишка", () => {
+    const lvl = levelOf(5, 5, { objectives: [{ type: "collect", kind: "apple", count: 40 }] });
+    const run = createRun(lvl, { seed: 2 });
+    at(run.board, 2, 2)!.kind = "apple";
+    put(run.board, 2, 2, "rocketH");
+    expect(useBooster(run, "hammer", { r: 2, c: 2 })).toBe(true);
+    let apples = 0;
+    for (const e of run.events) {
+      if (e.t === "clear") for (const c of e.cells) if (c.kind === "apple") apples++;
+    }
+    expect(apples).toBeGreaterThan(1);
+    expect(objectiveProgress(run)[0].done).toBe(apples);
+  });
+
+  it("своп-бустер не переносит ящик", () => {
+    const run = createRun(LEVELS.find((l) => l.id === 21)!, { seed: 8 });
+    const board = run.board;
+    let crate: Pos | null = null;
+    let tile: Pos | null = null;
+    for (let r = 0; r < board.rows && !(crate && tile); r++) {
+      for (let c = 0; c < board.cols; c++) {
+        const cell = board.cells[r * board.cols + c];
+        if (!cell) continue;
+        if (cell.blocker?.kind === "crate" && !crate) crate = { r, c };
+        else if (!cell.blocker && cell.kind && !tile) tile = { r, c };
+      }
+    }
+    expect(useBooster(run, "swap", crate!, tile!)).toBe(false);
+    expect(board.cells[crate!.r * board.cols + crate!.c]?.blocker?.kind).toBe("crate");
+  });
+
+  it("своп-бустер скрещивает две спецфишки", () => {
+    const run = createRun(levelOf(5, 5), { seed: 3 });
+    put(run.board, 2, 2, "bomb");
+    put(run.board, 2, 3, "bomb");
+    expect(useBooster(run, "swap", { r: 2, c: 2 }, { r: 2, c: 3 })).toBe(true);
+    expect(run.events.filter((e) => e.t === "specialFire")).toHaveLength(2);
   });
 });

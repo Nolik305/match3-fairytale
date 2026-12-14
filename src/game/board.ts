@@ -22,11 +22,18 @@ export function isSolid(cell: Cell | null): boolean {
   return !!cell.blocker && BLOCKERS_SOLID.includes(cell.blocker.kind);
 }
 
-/** Живая клетка: с фишкой, без камня и без блокера, который держит фишку намертво. */
+/**
+ * Живая клетка: с фишкой, без камня и без блокера, который держит фишку намертво.
+ *
+ * Лёд замораживает фишку наравне с замком: её нельзя повернуть и нельзя поставить
+ * в линию — лёд снимается только совпадением по соседству (или взрывом). Оставь
+ * его здесь свободным, и «решётка изо льда» превращается в поле, где половина
+ * фишек крутится как ни в чём не бывало.
+ */
 export function isFreeCell(cell: Cell | null): cell is Cell {
   if (!cell || !cell.kind || cell.immutable) return false;
   const b = cell.blocker?.kind;
-  return b === undefined || b === "ice" || b === "slime";
+  return b === undefined || b === "slime";
 }
 
 /** Участвует ли фишка в совпадениях по цвету прямо сейчас. */

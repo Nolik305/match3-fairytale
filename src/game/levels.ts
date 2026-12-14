@@ -78,6 +78,30 @@ function every(cells: Cells, step: number): Cells {
   return cells.filter((_, i) => i % step === 0);
 }
 
+/**
+ * Целые ряды заморозки. Шахматка для замораживающих блокеров не годится: свободные
+ * клетки остаются только по диагонали, а своп требует соседства — поле без единого
+ * хода. Полосы оставляют соседние клетки рядом, и цель всё ещё берётся.
+ */
+function bands(rows: number, cols: number, picks: number[]): Cells {
+  const out: Cells = [];
+  for (const r of picks) {
+    if (r < 0 || r >= rows) continue;
+    out.push(...band(cols, r));
+  }
+  return out;
+}
+
+/**
+ * Ромб без сердцевины. У замораживающего блокера обязан быть сосед без блокера:
+ * клетка в центре ромба со всех сторон обставлена таким же льдом, и разбить её
+ * соседним совпадением невозможно в принципе.
+ */
+function diamondRing(rows: number, cols: number, radius: number): Cells {
+  const core = new Set(diamond(rows, cols, 1).map(([r, c]) => `${r}:${c}`));
+  return diamond(rows, cols, radius).filter(([r, c]) => !core.has(`${r}:${c}`));
+}
+
 function blocker(kind: BlockerKind, cells: Cells, layers?: number) {
   return { kind, cells, layers };
 }
@@ -116,8 +140,8 @@ export const LEVELS: LevelDef[] = [
   make(3, 1, "Ледяная клумба", {
     rows: 8, cols: 8, moves: 24, kinds: GARDEN,
     objectives: [{ type: "blocker", kind: "ice", count: 16 }],
-    blockers: [blocker("ice", checker(8, 8, 0), 1)],
-    hint: "Лёд трескается, если совпадение случилось прямо под ним.",
+    blockers: [blocker("ice", bands(8, 8, [1, 3, 5]), 1)],
+    hint: "Лёд трескается от совпадения рядом. Замороженную фишку не повернуть.",
   }),
   make(4, 1, "Четыре в ряд", {
     rows: 8, cols: 8, moves: 22, kinds: GARDEN,
@@ -127,7 +151,7 @@ export const LEVELS: LevelDef[] = [
   make(5, 1, "Квадрат силы", {
     rows: 8, cols: 8, moves: 24, kinds: GARDEN,
     objectives: [{ type: "blocker", kind: "ice", count: 16 }],
-    blockers: [blocker("ice", rect(2, 2, 5, 5), 2)],
+    blockers: [blocker("ice", rect(2, 2, 3, 5).concat(rect(5, 2, 6, 5)), 2)],
     hint: "Квадрат 2×2 рождает бомбу.",
   }),
   make(6, 1, "Садовый сторож", {
@@ -138,13 +162,13 @@ export const LEVELS: LevelDef[] = [
   make(7, 1, "Угол и крест", {
     rows: 9, cols: 9, moves: 26, kinds: GARDEN,
     objectives: [{ type: "score", target: 38000 }],
-    blockers: [blocker("ice", diamond(9, 9, 3), 1)],
+    blockers: [blocker("ice", diamondRing(9, 9, 3), 1)],
     hint: "Угол L даёт супер-ракету: сносит ряд и столбец целиком.",
   }),
   make(8, 1, "Королева сада", {
     rows: 9, cols: 9, moves: 28, kinds: GARDEN,
     objectives: [{ type: "collect", kind: "apple", count: 46 }, { type: "collect", kind: "rose", count: 46 }],
-    blockers: [blocker("lock", frame(9, 9).filter((_, i) => i % 3 === 0)), blocker("ice", checker(9, 9, 1), 1)],
+    blockers: [blocker("lock", frame(9, 9).filter((_, i) => i % 3 === 0)), blocker("ice", bands(9, 9, [2, 4, 6]), 1)],
   }),
 
   // ── Глава 2. Башня принцесс ───────────────────────────────────────────────
@@ -178,13 +202,13 @@ export const LEVELS: LevelDef[] = [
   make(14, 2, "Бал-маскарад", {
     rows: 9, cols: 9, moves: 28, kinds: TOWER,
     objectives: [{ type: "score", target: 18000 }],
-    blockers: [blocker("bubble", diamond(9, 9, 2), 1)],
+    blockers: [blocker("bubble", diamondRing(9, 9, 2), 1)],
     hint: "Пузырь лопается от совпадения по соседству.",
   }),
   make(15, 2, "Комната пряжи", {
     rows: 10, cols: 8, moves: 30, kinds: TOWER,
-    objectives: [{ type: "blocker", kind: "ice", count: 26 }, { type: "blocker", kind: "lock", count: 3 }],
-    blockers: [blocker("ice", rect(0, 0, 3, 7), 2), blocker("lock", [[6, 2], [6, 5], [7, 2], [7, 5]])],
+    objectives: [{ type: "blocker", kind: "ice", count: 20 }, { type: "blocker", kind: "lock", count: 3 }],
+    blockers: [blocker("ice", bands(10, 8, [0, 2, 4]), 2), blocker("lock", [[6, 2], [6, 5], [7, 2], [7, 5]])],
   }),
   make(16, 2, "Принцесса-дракон", {
     rows: 9, cols: 9, moves: 32, kinds: TOWER,
@@ -253,8 +277,8 @@ export const LEVELS: LevelDef[] = [
   }),
   make(27, 4, "Лавовая ванна", {
     rows: 10, cols: 10, moves: 32, kinds: CAVE,
-    objectives: [{ type: "blocker", kind: "ice", count: 30 }, { type: "blocker", kind: "slime", count: 8 }],
-    blockers: [blocker("ice", checker(10, 10, 0), 2), blocker("slime", [[0, 0], [0, 9], [9, 0], [9, 9]], 1)],
+    objectives: [{ type: "blocker", kind: "ice", count: 24 }, { type: "blocker", kind: "slime", count: 8 }],
+    blockers: [blocker("ice", bands(10, 10, [1, 3, 5, 7]), 2), blocker("slime", [[0, 0], [0, 9], [9, 0], [9, 9]], 1)],
     slime: { perMove: 1 },
   }),
   make(28, 4, "Сокровищница", {
@@ -298,7 +322,12 @@ export const LEVELS: LevelDef[] = [
     rows: 9, cols: 9, moves: 30, kinds: CASTLE,
     objectives: [{ type: "ingredient", count: 2 }],
     ingredientCells: [[0, 2], [0, 6]],
-    blockers: [blocker("stone", columns(9, 9, [4]), 1)],
+    // Стена во всю высоту разрезала поле на две половины, и оба ингредиента
+    // оказывались заперты в своих: бот добирал цель в 2 случаях из 20, а с
+    // якорем спецфишки под рукой игрока — ни разу. Проломы сверху и снизу
+    // оставляют стену «физикой падения», но дают фишкам ходить между половинами.
+    blockers: [blocker("stone", rect(2, 4, 6, 4))],
+    hint: "Камень не бьётся: обходи его и подчищай ряды под светящейся фишкой.",
   }),
   make(35, 5, "Зеркальный лабиринт", {
     rows: 9, cols: 10, moves: 32, kinds: CASTLE,
@@ -330,14 +359,15 @@ export const LEVELS: LevelDef[] = [
   make(39, 5, "Последняя свеча", {
     rows: 12, cols: 11, moves: 38, kinds: CASTLE,
     objectives: [
-      { type: "blocker", kind: "ice", count: 19 },
+      { type: "blocker", kind: "ice", count: 12 },
       { type: "blocker", kind: "chains", count: 2 },
-      { type: "collect", kind: "rose", count: 42 },
+      { type: "collect", kind: "rose", count: 36 },
     ],
     blockers: [
       blocker("ice", columns(11, 12, [1, 9]), 2),
       blocker("chains", rect(5, 4, 6, 6), 1),
     ],
+    hint: "Лёд держит фишку: бей совпадением рядом и пробивай цепи ракетами.",
   }),
   make(40, 5, "Тень замка", {
     rows: 11, cols: 11, moves: 42, kinds: CASTLE,

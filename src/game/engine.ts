@@ -12,7 +12,7 @@ import {
 } from "./board";
 import { BLOCKERS_NEED_BLAST, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, cascadeMultiplier } from "./constants";
 import { mulberry32, shuffled } from "./rng";
-import { blastOf, comboOf, prismTarget, shapeForGroup, specialAnchor } from "./specials";
+import { blastOf, comboOf, prismTarget, shapeForGroup, specialAnchor, type ComboResult } from "./specials";
 import type {
   Board,
   BoosterKind,
@@ -216,7 +216,14 @@ function clearCell(state: RunState, pos: Pos, byBlast: boolean, queue: { pos: Po
   addScore(state, pos, SCORE.tile);
 }
 
-/** Взрыв спецфишки: сносит клетки, попавшиеся спецфишки падают в ту же очередь. */
+/**
+ * Взрыв спецфишки: сносит клетки, попавшиеся спецфишки падают в ту же очередь.
+ *
+ * `cells` задаёт зону взрыва вместо `blastOf` — так работает скрещивание: пара
+ * спецфишек даёт один общий эффект из `comboOf`, а не два независимых взрыва
+ * поверх него (иначе «призма + бомба» дополнительно стирала ещё и весь цвет
+ * самой призмы).
+ */
 function detonate(
   state: RunState,
   pos: Pos,
@@ -224,22 +231,34 @@ function detonate(
   targetKind: TileKind | null,
   queue: { pos: Pos; cell: Cell }[],
   seen: Set<number>,
+  cells?: Pos[],
 ): void {
   const board = state.board;
   const k = keyOf(board, pos);
   if (seen.has(k)) return;
   seen.add(k);
-  const cells = blastOf(board, pos, special, targetKind, state.rng);
+  const blast = cells ?? blastOf(board, pos, special, targetKind, state.rng);
   const bonus =
     special === "star" ? SCORE.star
     : special === "prism" ? SCORE.prism
     : special === "super" ? SCORE.super
     : special === "bomb" ? SCORE.bomb
     : SCORE.rocket;
+  const origin = board.cells[k];
+  // Спрайт самой спецфишки должен исчезнуть вместе с остальными: clearCell для
+  // её клетки уже ничего не найдёт (ниже cells[k] обнуляется), поэтому событие
+  // чистки эмитим явно — иначе детонировавшая фишка не анимирует исчезновение.
+  const originKind = origin?.kind ?? null;
+  if (originKind) {
+    state.events.push({ t: "clear", cells: [{ pos, kind: originKind, special: null }], cascade: state.cascade });
+    // Фишка под спецфишкой — такая же собранная фишка: без этой строки цель
+    // «собрать N» недосчитывалась по одной на каждый взрыв.
+    bumpObjective(state, (o) => o.type === "collect" && o.kind === originKind);
+  }
   board.cells[k] = null;
-  state.events.push({ t: "specialFire", pos, special, affected: cells, cascade: state.cascade });
+  state.events.push({ t: "specialFire", pos, special, affected: blast, cascade: state.cascade });
   addScore(state, pos, bonus);
-  for (const target of cells) clearCell(state, target, true, queue);
+  for (const target of blast) clearCell(state, target, true, queue);
 }
 
 function neighbours(board: Board, pos: Pos): Pos[] {
@@ -261,7 +280,7 @@ interface ResolveOutcome {
  * → рождение спецфишек. Якорь группы исключается из очистки, чтобы на его месте
  * осталась выросшая спецфишка.
  */
-function resolveOnce(state: RunState, preferred: Pos | null): ResolveOutcome {
+function resolveOnce(state: RunState, preferred: readonly Pos[] | null): ResolveOutcome {
   const board = state.board;
   const groups: MatchGroup[] = findMatches(board);
   const created: SpecialKind[] = [];
@@ -459,7 +478,7 @@ function spreadSlime(state: RunState): void {
 }
 
 /** Дожимает ход: гравитация → каскады → слизь → тупик → победа/поражение. */
-function finishMove(state: RunState, preferred: Pos | null): void {
+function finishMove(state: RunState, preferred: readonly Pos[] | null): void {
   for (let guard = 0; guard < 30; guard++) {
     applyGravity(state);
     checkIngredients(state);
@@ -480,15 +499,23 @@ export function objectivesDone(state: RunState): boolean {
   );
 }
 
+/** Бюджет ходов на оценку: [минимум, порог двух звёзд, порог трёх]. */
 export function starThresholds(level: LevelDef): [number, number, number] {
   const two = level.stars?.two ?? Math.round(level.moves * STAR_TWO_MULT);
   return [0, two, level.stars?.three ?? Math.round(level.moves * STAR_THREE_MULT)];
 }
 
+/**
+ * Звёзды — за экономию ходов, как обещает плашка уровня («★★ если ≤ 80 % бюджета»).
+ * Раньше эти же числа сравнивались со счётом: порог в 24 очка против реальных
+ * двадцати тысяч означал, что три звезды получал любой победитель, а сундуки
+ * карты открывались сами собой.
+ */
 function finalizeStars(state: RunState): number {
   const [, two, three] = starThresholds(state.level);
-  if (state.score >= three) return 3;
-  if (state.score >= two) return 2;
+  const spent = state.level.moves - state.movesLeft;
+  if (spent <= three) return 3;
+  if (spent <= two) return 2;
   return 1;
 }
 
@@ -530,26 +557,13 @@ export function swap(state: RunState, a: Pos, b: Pos): boolean {
   state.events.push({ t: "swap", a, b });
   state.movesLeft -= 1;
   state.cascade = 0;
+  // Куда фишка приехала — там спецфишка и обязана вырасти: игрок смотрит на свою
+  // руку, а не на середину линии.
+  const moved: Pos[] = [b, a];
 
   if (combo) {
-    const queue: { pos: Pos; cell: Cell }[] = [];
-    const seen = new Set<number>();
-    for (const p of [a, b]) {
-      const k = keyOf(board, p);
-      const cell = board.cells[k];
-      if (!cell?.special) continue;
-      board.cells[k] = null;
-      detonate(state, p, cell.special, cell.kind, queue, seen);
-    }
-    for (const p of combo.cells) clearCell(state, p, true, queue);
-    while (queue.length) {
-      const item = queue.shift()!;
-      const cell = board.cells[keyOf(board, item.pos)];
-      if (!cell?.special || cell.id !== item.cell.id) continue;
-      detonate(state, item.pos, cell.special, cell.kind, queue, seen);
-    }
-    state.events.push({ t: "combo", level: 2 });
-    finishMove(state, null);
+    applyCombo(state, a, b, combo);
+    finishMove(state, moved);
     return true;
   }
 
@@ -560,17 +574,12 @@ export function swap(state: RunState, a: Pos, b: Pos): boolean {
     const queue: { pos: Pos; cell: Cell }[] = [];
     const seen = new Set<number>();
     detonate(state, atPos, prismCell.special!, prismTarget(other), queue, seen);
-    while (queue.length) {
-      const item = queue.shift()!;
-      const cell = board.cells[keyOf(board, item.pos)];
-      if (!cell?.special || cell.id !== item.cell.id) continue;
-      detonate(state, item.pos, cell.special, cell.kind, queue, seen);
-    }
-    finishMove(state, null);
+    drainDetonations(state, queue, seen);
+    finishMove(state, moved);
     return true;
   }
 
-  const first = resolveOnce(state, a);
+  const first = resolveOnce(state, moved);
   if (!first.cleared) {
     board.cells[ia] = ca;
     board.cells[ib] = cb;
@@ -579,8 +588,36 @@ export function swap(state: RunState, a: Pos, b: Pos): boolean {
     state.cascade = 0;
     return false;
   }
-  finishMove(state, a);
+  finishMove(state, moved);
   return true;
+}
+
+/** Общий effect пары спецфишек: обе срабатывают, но сносят ровно зону комбо. */
+function applyCombo(state: RunState, a: Pos, b: Pos, combo: ComboResult): void {
+  const board = state.board;
+  const queue: { pos: Pos; cell: Cell }[] = [];
+  const seen = new Set<number>();
+  for (const p of [a, b]) {
+    const cell = board.cells[keyOf(board, p)];
+    if (!cell?.special) continue;
+    // Клетку обнуляет detonate: если сделать это заранее, она теряет kind, и
+    // детонировавшая фишка не получает clear — спрайт остаётся на поле, а
+    // влёт сверху приземляется ей в клетку.
+    detonate(state, p, cell.special, cell.kind, queue, seen, combo.cells);
+  }
+  drainDetonations(state, queue, seen);
+  state.events.push({ t: "combo", level: combo.level });
+}
+
+/** Цепочка: спецфишки, попавшие в зону взрыва, detonируют следом. */
+function drainDetonations(state: RunState, queue: { pos: Pos; cell: Cell }[], seen: Set<number>): void {
+  const board = state.board;
+  while (queue.length) {
+    const item = queue.shift()!;
+    const cell = board.cells[keyOf(board, item.pos)];
+    if (!cell?.special || cell.id !== item.cell.id) continue;
+    detonate(state, item.pos, cell.special, cell.kind, queue, seen);
+  }
 }
 
 export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?: Pos): boolean {
@@ -602,13 +639,22 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
     const ib = keyOf(board, second);
     const ca = board.cells[ia];
     const cb = board.cells[ib];
-    if (!ca || !cb || ca.immutable || cb.immutable) return false;
+    // isSwappable, а не «не immutable»: иначе бустер переносил ящики и цепи на
+    // соседнюю клетку вместе с блокером.
+    if (!isSwappable(ca) || !isSwappable(cb)) return false;
+    const combo = comboOf(board, pos, second, state.rng);
     board.cells[ia] = cb;
     board.cells[ib] = ca;
     state.events.push({ t: "swap", a: pos, b: second });
     state.events.push({ t: "booster", kind, pos });
     state.cascade = 0;
-    if (findMatches(board).length) finishMove(state, pos);
+    if (combo) {
+      // Две спецфишки бустер обязан скрещивать так же, как обычный своп.
+      applyCombo(state, pos, second, combo);
+      finishMove(state, [second, pos]);
+      return true;
+    }
+    if (findMatches(board).length) finishMove(state, [second, pos]);
     return true;
   }
   if (kind === "hammer") {
@@ -631,14 +677,7 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
       bumpObjective(state, (o) => o.type === "collect" && o.kind === cell.kind);
       addScore(state, pos, SCORE.tile);
     }
-    const seen = new Set<number>();
-    let guard = 0;
-    while (queue.length && guard++ < 60) {
-      const item = queue.shift()!;
-      const live = board.cells[keyOf(board, item.pos)];
-      if (!live?.special || live.id !== item.cell.id) continue;
-      detonate(state, item.pos, live.special, live.kind, queue, seen);
-    }
+    drainDetonations(state, queue, new Set<number>());
     finishMove(state, null);
     return true;
   }

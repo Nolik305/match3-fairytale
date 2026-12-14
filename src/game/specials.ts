@@ -17,9 +17,18 @@ export function shapeForGroup(group: MatchGroup): SpecialKind | null {
   return null;
 }
 
-/** Клетка, куда ставится рождённая спецфишка: сначала рука игрока, потом центр пересечения. */
-export function specialAnchor(group: MatchGroup, preferred: Pos | null): Pos {
-  if (preferred && group.cells.some((p) => p.r === preferred.r && p.c === preferred.c)) return preferred;
+/**
+ * Клетка, куда ставится рождённая спецфишка: сначала рука игрока, потом центр
+ * пересечения.
+ *
+ * `preferred` — обе клетки свопа, и проверяются они в порядке «куда фишка
+ * приехала» → «откуда уехала». Раньше передавалась только первая клетка, и если
+ * линия собиралась вокруг второй, спецфишка вставала на округлённое среднее
+ * группы — на клетку-две в стороне от пальца игрока.
+ */
+export function specialAnchor(group: MatchGroup, preferred: readonly Pos[] | null): Pos {
+  const inside = (p: Pos) => group.cells.some((q) => q.r === p.r && q.c === p.c);
+  for (const p of preferred ?? []) if (inside(p)) return p;
   if (group.cross) {
     for (const p of group.cells) {
       const horiz = group.cells.filter((q) => q.r === p.r).length;
@@ -146,15 +155,39 @@ export interface ComboResult {
   fx: ComboFx;
   /** Показываемый класс комбо — для всплывающей плашки. */
   label: string;
+  /** Уровень плашки: индекс в COMBO_TITLES. Разные комбо обязаны звучать по-разному. */
+  level: number;
 }
 
+const COMBO_LEVEL: Record<ComboFx, number> = {
+  cross: 3,
+  rows3: 3,
+  cols3: 3,
+  wideLine: 3,
+  blast5: 4,
+  sweep: 4,
+  board: 5,
+  mega: 6,
+};
+
 const isRocket = (s: SpecialKind | null) => s === "rocketH" || s === "rocketV";
+
+interface ComboShape {
+  cells: Pos[];
+  fx: ComboFx;
+  label: string;
+}
 
 /**
  * Скрещивание двух спецфишек. Возвращает null, если пара не комбо — тогда
  * обычный своп обрабатывается как совпадение по цвету.
  */
 export function comboOf(board: Board, a: Pos, b: Pos, rng: Rng): ComboResult | null {
+  const shape = comboShape(board, a, b, rng);
+  return shape ? { ...shape, level: COMBO_LEVEL[shape.fx] } : null;
+}
+
+function comboShape(board: Board, a: Pos, b: Pos, rng: Rng): ComboShape | null {
   const ca = at(board, a.r, a.c);
   const cb = at(board, b.r, b.c);
   const sa = ca?.special ?? null;
@@ -209,8 +242,29 @@ export function comboOf(board: Board, a: Pos, b: Pos, rng: Rng): ComboResult | n
     const cells = [...rowCells(board, a.r), ...rowCells(board, b.r), ...colCells(board, a.c), ...colCells(board, b.c)];
     return { cells: collect(board, cells), fx: "cross", label: "ДВОЙНОЙ КРЕСТ" };
   }
-  if (pair === "bomb+super" || pair === "rocketH+super" || pair === "rocketV+super") {
-    const cells = [...boxCells(board, a, 2), ...boxCells(board, b, 2), ...rowCells(board, a.r), ...colCells(board, a.c)];
+  if (pair === "super+super") {
+    const cells = [
+      ...rowCells(board, a.r),
+      ...rowCells(board, b.r),
+      ...colCells(board, a.c),
+      ...colCells(board, b.c),
+      ...boxCells(board, a, 1),
+      ...boxCells(board, b, 1),
+    ];
+    return { cells: collect(board, cells), fx: "blast5", label: "МЕГА-КРЕСТ" };
+  }
+  if (has("super")) {
+    // Сюда доходит только «бомба + супер-ракета»: пары с ракетами разобраны выше.
+    // Ряды и столбцы берутся у обеих клеток — иначе взрыв получался несимметричным
+    // и вторая спецфишка в паре не делала ничего.
+    const cells = [
+      ...rowCells(board, a.r),
+      ...rowCells(board, b.r),
+      ...colCells(board, a.c),
+      ...colCells(board, b.c),
+      ...boxCells(board, a, 2),
+      ...boxCells(board, b, 2),
+    ];
     return { cells: collect(board, cells), fx: "blast5", label: "ШИРОКИЙ ВЗРЫВ" };
   }
   return null;
