@@ -3,6 +3,7 @@ import Phaser from "phaser";
 import { BootScene } from "../phaser/BootScene";
 import { GameScene, type Hud, type RunFinished } from "../phaser/GameScene";
 import type { BoosterKind, LevelDef, SpecialKind } from "../game/types";
+import { hideVkLoading, showVkLoading } from "../platform/vk";
 
 export interface BoardHandle {
   setBooster: (kind: BoosterKind) => void;
@@ -38,6 +39,12 @@ export function GameCanvas({
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
+    // WebGL-контекст, шейдеры и дека атласов занимают main-тред на секунды —
+    // без лоадера VK на слабом телефоне показывает «приложение зависло».
+    showVkLoading();
+    // Страховка: если до первого кадра дела не дошло, спиннер не должен
+    // остаться поверх играющей сцены навсегда.
+    const guard = window.setTimeout(() => hideVkLoading(), 8000);
     const box = parent.getBoundingClientRect();
     const game = new Phaser.Game({
       type: Phaser.AUTO,
@@ -81,7 +88,11 @@ export function GameCanvas({
       level,
       pre,
       seed,
-      onHud: (h: Hud) => cbs.current.onHud(h),
+      onHud: (h: Hud) => {
+        // Первый HUD = поле собрано и нарисовано, лоадер можно убирать.
+        hideVkLoading();
+        cbs.current.onHud(h);
+      },
       onFinish: (r: RunFinished) => cbs.current.onFinish(r),
       onBooster: (k: BoosterKind) => cbs.current.onBooster(k),
     });
@@ -95,6 +106,8 @@ export function GameCanvas({
     game.events.on(Phaser.Core.Events.PRE_STEP, onStep);
 
     return () => {
+      window.clearTimeout(guard);
+      hideVkLoading();
       handle.current = null;
       watch.disconnect();
       game.destroy(true);

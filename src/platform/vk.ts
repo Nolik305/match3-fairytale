@@ -6,9 +6,20 @@ import bridge from "@vkontakte/vk-bridge";
  */
 
 let inVK = false;
+let loadingShown = false;
+let hideQueued = false;
 
 export const APP_ID = 54071180;
 export const APP_LINK = `https://vk.com/app${APP_ID}`;
+
+/**
+ * VKWebAppShow/HideLoading живы в контейнере, но в типовой карте vk-bridge 3.1
+ * их нет — отсюда нетипизированная обёртка.
+ */
+function sendLoading(event: "VKWebAppShowLoading" | "VKWebAppHideLoading"): void {
+  (bridge.send as (e: string, p?: Record<string, never>) => Promise<unknown>)(event, {})
+    .catch(() => undefined);
+}
 
 export async function initVK(): Promise<boolean> {
   try {
@@ -17,8 +28,34 @@ export async function initVK(): Promise<boolean> {
   } catch {
     inVK = false;
   }
-  if (inVK) await tuneContainer();
+  if (inVK) {
+    // Карта могла успеть отрисоваться раньше, чем мост поднялся, — тогда
+    // спиннер показывать уже не за чем, и он бы остался висеть.
+    if (hideQueued) hideQueued = false;
+    else showVkLoading();
+    await tuneContainer();
+  }
   return inVK;
+}
+
+/**
+ * Нативный лоадер VK: пока качается бандл и поднимается Phaser, main-тред
+ * WebView занят, и клиент считает приложение зависшим. Спиннер клиента
+ * закрывает этот период, а «зависло» не показывается.
+ */
+export function showVkLoading(): void {
+  if (!inVK || loadingShown) return;
+  loadingShown = true;
+  sendLoading("VKWebAppShowLoading");
+}
+
+export function hideVkLoading(): void {
+  if (loadingShown) {
+    loadingShown = false;
+    sendLoading("VKWebAppHideLoading");
+  } else {
+    hideQueued = true;
+  }
 }
 
 /**

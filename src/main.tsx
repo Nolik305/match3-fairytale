@@ -1,7 +1,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { initVK } from "./platform/vk";
 import "./styles/theme.css";
+
+// Мост поднимается до рендера: лоадер VK должен появиться раньше, чем
+// React начнёт монтировать карту.
+void initVK();
 
 const boot = document.getElementById("boot");
 if (boot) {

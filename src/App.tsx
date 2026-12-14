@@ -4,7 +4,6 @@ import type { LevelDef } from "./game/types";
 import { MetaProvider, useMeta } from "./meta/useMeta";
 import { GameScreen } from "./ui/GameScreen";
 import { LevelMap } from "./ui/LevelMap";
-import { initVK } from "./platform/vk";
 
 function Shell() {
   const { state } = useMeta();
@@ -22,10 +21,6 @@ function Shell() {
 }
 
 export default function App() {
-  useEffect(() => {
-    void initVK();
-  }, []);
-
   return (
     <MetaProvider>
       <main className="sky clouds-bg relative min-h-dvh w-full overflow-hidden">
