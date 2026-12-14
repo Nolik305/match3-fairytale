@@ -125,14 +125,27 @@ export function blastOf(board: Board, origin: Pos, special: SpecialKind, targetK
   }
 }
 
-function mostCommonKind(board: Board, rng: Rng): TileKind {
+function kindCounts(board: Board): Map<TileKind, number> {
   const counts = new Map<TileKind, number>();
   for (let r = 0; r < board.rows; r++) {
     for (let c = 0; c < board.cols; c++) {
-      const cell = at(board, r, c);
-      if (cell?.kind) counts.set(cell.kind, (counts.get(cell.kind) ?? 0) + 1);
+      const kind = at(board, r, c)?.kind;
+      if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
     }
   }
+  return counts;
+}
+
+/** n самых частых цветов поля — детерминированный порядок при равных счётчиках. */
+function topKinds(board: Board, n: number): TileKind[] {
+  return [...kindCounts(board).entries()]
+    .sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))
+    .slice(0, n)
+    .map(([k]) => k);
+}
+
+function mostCommonKind(board: Board, rng: Rng): TileKind {
+  const counts = kindCounts(board);
   let best: TileKind | null = null;
   let bestCount = -1;
   for (const [k, v] of counts) {
@@ -179,6 +192,53 @@ interface ComboShape {
 }
 
 /**
+ * Пары со звездой. До нерфа любая из них стирала поле целиком, и один удачный
+ * крафт выигрывал уровень. Теперь всё поле берёт только «звезда + звезда»,
+ * остальные масштабируются партнёром.
+ */
+function starCombo(board: Board, a: Pos, b: Pos, sa: SpecialKind, sb: SpecialKind): ComboShape {
+  const star = sa === "star" ? a : b;
+  const mate = sa === "star" ? b : a;
+  const mateKind = sa === "star" ? sb : sa;
+  if (mateKind === "star") {
+    return { cells: collect(board, allCells(board)), fx: "mega", label: "МЕГА-ВЗРЫВ" };
+  }
+  if (mateKind === "rocketH") {
+    const cells: Pos[] = [];
+    for (const r of [star.r - 1, star.r, star.r + 1]) cells.push(...rowCells(board, r));
+    return { cells: collect(board, cells), fx: "rows3", label: "ТРИ РЯДА" };
+  }
+  if (mateKind === "rocketV") {
+    const cells: Pos[] = [];
+    for (const c of [star.c - 1, star.c, star.c + 1]) cells.push(...colCells(board, c));
+    return { cells: collect(board, cells), fx: "cols3", label: "ТРИ СТОЛБЦА" };
+  }
+  if (mateKind === "bomb") {
+    const cells = [
+      ...boxCells(board, star, 2),
+      ...boxCells(board, mate, 2),
+      ...rowCells(board, star.r),
+      ...colCells(board, star.c),
+    ];
+    return { cells: collect(board, cells), fx: "blast5", label: "МЕГА-БОМБА" };
+  }
+  if (mateKind === "super") {
+    const cells = [
+      ...rowCells(board, star.r),
+      ...colCells(board, star.c),
+      ...rowCells(board, mate.r),
+      ...colCells(board, mate.c),
+      ...boxCells(board, star, 1),
+    ];
+    return { cells: collect(board, cells), fx: "blast5", label: "МЕГА-КРЕСТ" };
+  }
+  // Звезда + призма: два самых частых цвета вместо всего поля.
+  const [first, second] = topKinds(board, 2);
+  const cells = [...cellsOfKind(board, first), ...cellsOfKind(board, second), a, b];
+  return { cells: collect(board, cells), fx: "sweep", label: "ЗАЧИСТКА ДВУХ ЦВЕТОВ" };
+}
+
+/**
  * Скрещивание двух спецфишек. Возвращает null, если пара не комбо — тогда
  * обычный своп обрабатывается как совпадение по цвету.
  */
@@ -200,7 +260,7 @@ function comboShape(board: Board, a: Pos, b: Pos, rng: Rng): ComboShape | null {
   const other = sa === "prism" ? sb : sa;
 
   if (has("star")) {
-    return { cells: collect(board, allCells(board)), fx: "mega", label: "МЕГА-ВЗРЫВ" };
+    return starCombo(board, a, b, sa, sb);
   }
   if (sa === "prism" && sb === "prism") {
     return { cells: collect(board, allCells(board)), fx: "board", label: "ОЧИЩЕНИЕ ПОЛЯ" };

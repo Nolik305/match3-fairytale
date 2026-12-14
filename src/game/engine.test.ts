@@ -177,8 +177,29 @@ describe("скрещивание спецфишек", () => {
     expect(combo?.cells).toHaveLength(board.rows * board.cols);
   });
 
-  it("мега-звезда в паре с чем угодно сносит всё", () => {
-    expect(comboOfPair([[2, "star"], [3, "bomb"]])).toBe("mega");
+  it("две звезды сносят всё поле", () => {
+    expect(comboOfPair([[2, "star"], [3, "star"]])).toBe("mega");
+  });
+
+  it("звезда с ракетой даёт три ряда, а не всё поле", () => {
+    expect(comboOfPair([[2, "star"], [3, "rocketH"]])).toBe("rows3");
+  });
+
+  it("звезда с вертикальной ракетой даёт три столбца", () => {
+    expect(comboOfPair([[2, "star"], [3, "rocketV"]])).toBe("cols3");
+  });
+
+  it("звезда с призмой зачищает два цвета", () => {
+    expect(comboOfPair([[2, "star"], [3, "prism"]])).toBe("sweep");
+  });
+
+  it("звезда с бомбой — широкий взрыв, но не всё поле", () => {
+    const board = boardOf(base(7, 7));
+    put(board, 2, 2, "star");
+    put(board, 2, 3, "bomb");
+    const combo = comboOf(board, { r: 2, c: 2 }, { r: 2, c: 3 }, mulberry32(3));
+    expect(combo?.fx).toBe("blast5");
+    expect(combo!.cells.length).toBeLessThan(board.rows * board.cols);
   });
 
   it("пара без спецфишек — не комбо", () => {
