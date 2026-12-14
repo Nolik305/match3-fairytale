@@ -67,6 +67,58 @@ const SHEETS = [
     atlas: false,
     grounded: true,
   },
+  {
+    file: "decor_tower.png",
+    cols: 4,
+    rows: 2,
+    size: 160,
+    names: [
+      "dc2_turret", "dc2_banner", "dc2_topiary", "dc2_rail",
+      "dc2_crate", "dc2_mirror", "dc2_throne", "dc2_swing",
+    ],
+    group: "decor",
+    atlas: false,
+    grounded: true,
+  },
+  {
+    file: "decor_forest.png",
+    cols: 4,
+    rows: 2,
+    size: 160,
+    names: [
+      "dc3_pine", "dc3_cabin", "dc3_stump", "dc3_fire",
+      "dc3_fence", "dc3_rock", "dc3_logs", "dc3_bridge",
+    ],
+    group: "decor",
+    atlas: false,
+    grounded: true,
+  },
+  {
+    file: "decor_cave.png",
+    cols: 4,
+    rows: 2,
+    size: 160,
+    names: [
+      "dc4_crystal", "dc4_stalag", "dc4_skull", "dc4_treasure",
+      "dc4_torch", "dc4_egg", "dc4_chest", "dc4_rubble",
+    ],
+    group: "decor",
+    atlas: false,
+    grounded: true,
+  },
+  {
+    file: "decor_shadow.png",
+    cols: 4,
+    rows: 2,
+    size: 160,
+    names: [
+      "dc5_tower", "dc5_gargoyle", "dc5_crystal", "dc5_tree",
+      "dc5_portal", "dc5_well", "dc5_banner", "dc5_arch",
+    ],
+    group: "decor",
+    atlas: false,
+    grounded: true,
+  },
 ];
 
 function loadPng(path) {

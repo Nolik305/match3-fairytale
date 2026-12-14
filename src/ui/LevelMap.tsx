@@ -21,7 +21,13 @@ const TRAIL_TOP = 96;
 const TRAIL_STEP = 74;
 
 /** Глава → бесшовный тайл фона (tools/make-map-tile.mjs). Нет ключа — остаётся градиент. */
-const MAP_ART: Record<number, string> = { 1: "chapter1_garden" };
+const MAP_ART: Record<number, string> = {
+  1: "chapter1_garden",
+  2: "chapter2_tower",
+  3: "chapter3_forest",
+  4: "chapter4_cave",
+  5: "chapter5_shadow",
+};
 
 /** Съёмка с тайла: линия тропы, её полуширина и карта типов земли по сетке. */
 type Trail = { outW: number; outH: number; cols: number; rows: number; ground: string; trail: number[]; half: number[] };
@@ -33,6 +39,10 @@ const DESIGN_SECTION_W = 366;
 /** Декор главы: нарезан из raw_atlases/decor_*.mjs в public/assets/sprites. */
 const DECOR: Record<number, string[]> = {
   1: ["dc_tree", "dc_rose", "dc_lantern", "dc_shroom", "dc_fence", "dc_fountain", "dc_willow", "dc_arch"],
+  2: ["dc2_turret", "dc2_banner", "dc2_topiary", "dc2_rail", "dc2_crate", "dc2_mirror", "dc2_throne", "dc2_swing"],
+  3: ["dc3_pine", "dc3_cabin", "dc3_stump", "dc3_fire", "dc3_fence", "dc3_rock", "dc3_logs", "dc3_bridge"],
+  4: ["dc4_crystal", "dc4_stalag", "dc4_skull", "dc4_treasure", "dc4_torch", "dc4_egg", "dc4_chest", "dc4_rubble"],
+  5: ["dc5_tower", "dc5_gargoyle", "dc5_crystal", "dc5_tree", "dc5_portal", "dc5_well", "dc5_banner", "dc5_arch"],
 };
 
 /** Как «живёт» каждая декорация: крона качается, фонтан пульсирует, фонарь дышит светом. */
@@ -44,6 +54,21 @@ const DECOR_ANIM: Record<string, string> = {
   dc_fountain: "dc-bob",
   dc_lantern: "dc-glow",
   dc_shroom: "dc-bob",
+  dc2_banner: "dc-sway",
+  dc2_topiary: "dc-sway",
+  dc2_swing: "dc-sway",
+  dc2_mirror: "dc-glow",
+  dc3_pine: "dc-sway",
+  dc3_cabin: "dc-glow",
+  dc3_fire: "dc-glow",
+  dc4_crystal: "dc-glow",
+  dc4_torch: "dc-glow",
+  dc4_treasure: "dc-glow",
+  dc4_egg: "dc-bob",
+  dc5_tree: "dc-sway",
+  dc5_banner: "dc-sway",
+  dc5_crystal: "dc-glow",
+  dc5_portal: "dc-glow",
 };
 
 const sprite = (name: string): string => `${import.meta.env.BASE_URL}assets/sprites/${name}.png`;

@@ -5,3 +5,6 @@ dist
 .env.vk
 .DS_Store
 build.zip
+
+# сырой вывод генератора картинок, источники лежат в raw_atlases/
+vibe_images/
