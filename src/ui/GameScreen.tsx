@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { getLevel } from "../game/levels";
+import { createRun, objectiveProgress } from "../game/engine";
 import type { LevelDef, SpecialKind } from "../game/types";
 import { BOOSTER_PRICE, failReward, winReward } from "../meta/economy";
 import { eventId } from "../meta/events";
@@ -27,6 +28,13 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   const board = useRef<BoardHandle | null>(null);
 
   const seed = useMemo(() => (Date.now() ^ (level.id * 7919)) >>> 0, [level.id, runKey]);
+
+  /* Цели с нулевым прогрессом нужны, чтобы строка HUD не подпрыгнула на пару
+     пикселей, когда придёт первый кадр: Phaser в RESIZE менят размер холста
+     только по window resize, а не по ResizeObserver, и поле осталось бы с
+     «доигровым» холстом. */
+  const preview = useMemo(() => objectiveProgress(createRun(level, { seed: 1 })), [level]);
+  const goals = hud?.objectives ?? preview;
 
   const finish = useCallback(
     (r: RunFinished) => {
@@ -79,15 +87,17 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-center gap-2 px-3 pt-safe">
-        <button className="btn btn-ghost !px-3 !py-2" onClick={onExit} aria-label="Назад">
+      {/* flex-wrap: в 390px три чипа с заголовком в одну строку не помещаются и
+          уезжают за край — валюты переносятся на вторую строку */}
+      <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 pt-safe">
+        <button className="btn btn-ghost px-3 py-2" onClick={onExit} aria-label="Назад">
           ←
         </button>
-        <div className="flex-1 text-center">
+        <div className="min-w-fit flex-1 text-center">
           <div className="text-[13px] font-black uppercase tracking-wide opacity-70">Уровень {level.id}</div>
           <div className="title-3d text-[17px] leading-tight">{level.name}</div>
         </div>
-        <TopBar />
+        <TopBar className="ml-auto" />
       </header>
 
       <div className="mx-3 mt-2 flex items-stretch gap-2">
@@ -98,7 +108,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
           </span>
         </div>
         <div className="card flex flex-1 items-center gap-2 overflow-x-auto px-2 py-1 no-scroll">
-          {(hud?.objectives ?? []).map((o) => (
+          {goals.map((o) => (
             <div key={o.label} className="flex shrink-0 flex-col items-center gap-1">
               <div className="relative">
                 <ObjectiveIcon texture={o.texture} px={30} />

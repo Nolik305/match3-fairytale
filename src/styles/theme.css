@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 /*
- * Визуальный язык «Сказочных кристаллов»: тёмно-сиреневое небо, жирные
- * скруглённые «наклейки» вместо карточек, золотые кнопки с объёмной гранью.
- * Всё анимируется на CSS, чтобы Phaser отдавал поле и взрывы, а интерфейс
- * оставался в DOM — так он не просит ни одного раунда композитинга лишнего.
+ * Визуальный язык «Сказочных кристаллов» в духе Royal Match: яркое голубое
+ * небо с облаками, кремовые «наклейки» вместо карточек, толстые глянцевые
+ * кнопки с тёмной нижней гранью. Всё анимируется на CSS, чтобы Phaser отдавал
+ * поле и взрывы, а интерфейс оставался в DOM.
  */
 
 @property --angle {
@@ -16,445 +16,629 @@
 @theme {
   --font-display: "Nunito", "Segoe UI Rounded", "Comfortaa", system-ui, sans-serif;
 
-  --color-void: #160d2b;
-  --color-grape: #2b1a4d;
-  --color-grape-2: #432a70;
-  --color-haze: #6a3fb5;
-  --color-candy: #ff5fa2;
-  --color-candy-2: #ffa8d4;
-  --color-gold: #ffc837;
-  --color-gold-2: #ffe9a8;
-  --color-mint: #46d6a8;
-  --color-sky: #7ad4ff;
+  --color-void: #bfe6ff;
+  --color-grape: #7cc4f0;
+  --color-grape-2: #4aa6e4;
+  --color-haze: #9ed8ff;
+  --color-candy: #ff4d6d;
+  --color-candy-2: #e0335c;
+  --color-gold: #ffb400;
+  --color-gold-2: #b45309;
+  --color-mint: #2fbf4f;
+  --color-sky: #0b84d8;
   --color-ember: #ff7a3d;
-  --color-ink: #1b0f30;
+  --color-ink: #22364f;
 
   --radius-sticker: 26px;
   --radius-bubble: 34px;
 }
 
-* {
-  -webkit-tap-highlight-color: transparent;
-}
+/* Правила вне @layer всегда весят больше любого именованного слоя, поэтому
+   классы темы ниже молча перебивали утилиты Tailwind на том же элементе
+   (из-за этого, например, узлы карты уровней теряли absolute, а полоска
+   цели — h-2). Здесь тема живёт в слое components: утилиты из слоя
+   utilities объявлены позже и всегда выигрывают. */
 
-html,
-body {
-  font-family: var(--font-display);
-  color: #fff7e6;
-  background: var(--color-void);
-  user-select: none;
-}
-
-#root {
-  isolation: isolate;
-}
-
-/* ── фон приложения ─────────────────────────────────────────────────────── */
-
-.sky {
-  background:
-    radial-gradient(120% 80% at 50% -10%, color-mix(in oklab, var(--glow, #6a3fb5) 65%, transparent) 0%, transparent 60%),
-    linear-gradient(180deg, var(--color-haze) 0%, var(--color-grape) 45%, var(--color-void) 100%);
-}
-
-.stars-bg::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    radial-gradient(2px 2px at 12% 18%, rgba(255, 255, 255, 0.85), transparent),
-    radial-gradient(3px 3px at 78% 12%, rgba(255, 233, 168, 0.7), transparent),
-    radial-gradient(2px 2px at 34% 68%, rgba(255, 255, 255, 0.55), transparent),
-    radial-gradient(2.5px 2.5px at 88% 74%, rgba(122, 212, 255, 0.65), transparent),
-    radial-gradient(1.5px 1.5px at 55% 35%, rgba(255, 255, 255, 0.5), transparent);
-  animation: twinkle 5.5s ease-in-out infinite alternate;
-}
-
-@keyframes twinkle {
-  from {
-    opacity: 0.35;
+@layer base {
+  * {
+    -webkit-tap-highlight-color: transparent;
   }
-  to {
-    opacity: 0.9;
+
+  html,
+  body {
+    font-family: var(--font-display);
+    color: var(--color-ink);
+    background: #8fd4ff;
+    user-select: none;
+  }
+
+  #root {
+    isolation: isolate;
   }
 }
 
-/* ── поверхности ────────────────────────────────────────────────────────── */
+@layer components {
+    /* ── фон приложения ─────────────────────────────────────────────────── */
 
-.card {
-  position: relative;
-  border-radius: var(--radius-sticker);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06));
-  border: 2px solid rgba(255, 255, 255, 0.22);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -14px 24px rgba(0, 0, 0, 0.22),
-    0 12px 26px rgba(8, 4, 20, 0.45);
-  backdrop-filter: blur(10px);
-}
+  .sky {
+    background:
+      radial-gradient(110% 55% at 50% -12%, rgba(255, 247, 195, 0.95) 0%, rgba(255, 247, 195, 0) 55%),
+      linear-gradient(180deg, #58b8f0 0%, #8fd4ff 48%, #e2f5ff 100%);
+  }
 
-.card-solid {
-  background: linear-gradient(180deg, #533084 0%, #35205c 60%, #2a1a49 100%);
-}
+  /* Пушистые облака: два слоя радиальных пятен, медленно плывущих в разные стороны. */
+  .clouds-bg::before,
+  .clouds-bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-repeat: no-repeat;
+  }
 
-.glass {
-  border-radius: var(--radius-sticker);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
-  border: 2px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(14px);
-}
+  .clouds-bg::before {
+    background-image:
+      radial-gradient(70px 40px at 8% 12%, rgba(255, 255, 255, 0.95), transparent 70%),
+      radial-gradient(105px 52px at 15% 14%, rgba(255, 255, 255, 0.9), transparent 70%),
+      radial-gradient(62px 34px at 22% 11%, rgba(255, 255, 255, 0.85), transparent 70%),
+      radial-gradient(95px 48px at 84% 24%, rgba(255, 255, 255, 0.85), transparent 70%),
+      radial-gradient(125px 60px at 74% 27%, rgba(255, 255, 255, 0.8), transparent 70%),
+      radial-gradient(72px 38px at 32% 56%, rgba(255, 255, 255, 0.5), transparent 70%),
+      radial-gradient(115px 56px at 92% 68%, rgba(255, 255, 255, 0.45), transparent 70%);
+    animation: drift 26s ease-in-out infinite alternate;
+  }
 
-/* Блик, который пробегает по акции или карте товара. */
-.shine {
-  position: relative;
-  overflow: hidden;
-}
+  .clouds-bg::after {
+    background-image:
+      radial-gradient(84px 44px at 48% 84%, rgba(255, 255, 255, 0.6), transparent 70%),
+      radial-gradient(64px 34px at 10% 92%, rgba(255, 255, 255, 0.5), transparent 70%),
+      radial-gradient(90px 46px at 66% 96%, rgba(255, 255, 255, 0.45), transparent 70%);
+    animation: drift 34s ease-in-out infinite alternate-reverse;
+  }
 
-.shine::after {
-  content: "";
-  position: absolute;
-  top: -60%;
-  left: -30%;
-  width: 45%;
-  height: 220%;
-  transform: rotate(18deg);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
-  animation: shine 3.4s ease-in-out infinite;
-  pointer-events: none;
-}
+  @keyframes drift {
+    from {
+      transform: translateX(-18px);
+    }
+    to {
+      transform: translateX(18px);
+    }
+  }
 
-@keyframes shine {
-  0% {
+  /* ── поверхности ────────────────────────────────────────────────────────── */
+
+  .card {
+    position: relative;
+    border-radius: var(--radius-sticker);
+    background: linear-gradient(180deg, #ffffff 0%, #fff5dc 100%);
+    border: 3px solid #ffffff;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.9),
+      0 6px 0 rgba(34, 54, 79, 0.1),
+      0 16px 30px rgba(18, 60, 92, 0.22);
+    color: var(--color-ink);
+  }
+
+  .card-solid {
+    background: linear-gradient(180deg, #fffdf4 0%, #ffedc2 100%);
+  }
+
+  .glass {
+    border-radius: var(--radius-sticker);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.3));
+    border: 2px solid rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(14px);
+  }
+
+  /* Блик, который пробегает по акции или карте товара. */
+  .shine {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .shine::after {
+    content: "";
+    position: absolute;
+    top: -60%;
     left: -30%;
+    width: 45%;
+    height: 220%;
+    transform: rotate(18deg);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    animation: shine 3.4s ease-in-out infinite;
+    pointer-events: none;
   }
-  55% {
-    left: 130%;
+
+  @keyframes shine {
+    0% {
+      left: -30%;
+    }
+    55% {
+      left: 130%;
+    }
+    100% {
+      left: 130%;
+    }
   }
-  100% {
-    left: 130%;
+
+  /* Живой градиентный бортик для «горящих» предложений. */
+  .hot-ring {
+    border: 3px solid transparent;
+    background:
+      linear-gradient(#fffdf4, #fffdf4) padding-box,
+      conic-gradient(from var(--angle), #ffb400, #ff4d6d, #0b84d8, #2fbf4f, #ffb400) border-box;
+    animation: spin-angle 4s linear infinite;
   }
-}
 
-/* Живой градиентный бортик для «горящих» предложений. */
-.hot-ring {
-  border: 3px solid transparent;
-  background:
-    linear-gradient(#2a1a49, #2a1a49) padding-box,
-    conic-gradient(from var(--angle), #ffc837, #ff5fa2, #7ad4ff, #46d6a8, #ffc837) border-box;
-  animation: spin-angle 4s linear infinite;
-}
-
-@keyframes spin-angle {
-  to {
-    --angle: 360deg;
+  @keyframes spin-angle {
+    to {
+      --angle: 360deg;
+    }
   }
-}
 
-/* ── кнопки ─────────────────────────────────────────────────────────────── */
+  /* ── кнопки ─────────────────────────────────────────────────────────────── */
 
-.btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px 22px;
-  border-radius: 999px;
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  color: #2a1046;
-  border: none;
-  cursor: pointer;
-  transition: transform 0.12s ease, filter 0.12s ease;
-}
-
-.btn:active {
-  transform: translateY(4px) scale(0.985);
-}
-
-.btn:disabled {
-  filter: grayscale(0.7) brightness(0.75);
-  cursor: not-allowed;
-}
-
-.btn-gold {
-  background: linear-gradient(180deg, #ffe07a 0%, #ffc837 55%, #e39a12 100%);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.7),
-    0 6px 0 #a86a05,
-    0 14px 22px rgba(0, 0, 0, 0.35);
-}
-
-.btn-gold:active {
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 2px 0 #a86a05, 0 6px 12px rgba(0, 0, 0, 0.3);
-}
-
-.btn-candy {
-  color: #fff;
-  background: linear-gradient(180deg, #ff8dbf 0%, #ff5fa2 55%, #c8246f 100%);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 6px 0 #8e1a50, 0 14px 22px rgba(0, 0, 0, 0.35);
-}
-
-.btn-mint {
-  color: #06301f;
-  background: linear-gradient(180deg, #8ef0cd 0%, #46d6a8 55%, #1fae83 100%);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 6px 0 #12795a, 0 14px 22px rgba(0, 0, 0, 0.35);
-}
-
-.btn-ghost {
-  color: #ffe9a8;
-  background: rgba(255, 255, 255, 0.1);
-  border: 2px solid rgba(255, 233, 168, 0.35);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
-}
-
-.btn-lg {
-  padding: 16px 34px;
-  font-size: 20px;
-}
-
-/* Пульс у кнопки «Играть» — как в топ-клиентах жанра. */
-.btn-ready {
-  animation: breathe 1.6s ease-in-out infinite;
-}
-
-@keyframes breathe {
-  50% {
-    transform: scale(1.045);
+  .btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 22px;
+    border-radius: 18px;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    color: #fff;
+    border: none;
+    cursor: pointer;
+    transition: transform 0.12s ease, filter 0.12s ease;
   }
-}
 
-/* ── чипы и счётчики ────────────────────────────────────────────────────── */
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px 5px 6px;
-  border-radius: 999px;
-  font-weight: 900;
-  font-size: 14px;
-  background: rgba(13, 6, 28, 0.55);
-  border: 2px solid rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-
-.chip-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
-}
-
-.badge {
-  position: absolute;
-  top: -7px;
-  right: -6px;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #ff8dbf, #e01f6a);
-  border: 2px solid #fff;
-  font-size: 12px;
-  font-weight: 900;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
-}
-
-/* ── шторки и модалки ───────────────────────────────────────────────────── */
-
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 18px;
-  background: rgba(9, 4, 20, 0.72);
-  backdrop-filter: blur(6px);
-  animation: fade 0.2s ease;
-}
-
-.sheet {
-  width: min(520px, 100%);
-  max-height: 88vh;
-  overflow: auto;
-  padding: 20px;
-  animation: pop-in 0.32s cubic-bezier(0.2, 1.4, 0.4, 1);
-}
-
-@keyframes fade {
-  from {
-    opacity: 0;
+  .btn:active {
+    transform: translateY(4px) scale(0.985);
   }
-}
 
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(26px) scale(0.9);
+  .btn:disabled {
+    filter: grayscale(0.7) brightness(0.8);
+    cursor: not-allowed;
   }
-}
 
-/* ── карта уровней ──────────────────────────────────────────────────────── */
-
-.node {
-  position: relative;
-  width: 62px;
-  height: 62px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-weight: 900;
-  font-size: 19px;
-  color: #33210a;
-  background: linear-gradient(180deg, #ffe9a8, #ffc837 60%, #d99400);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.75), 0 6px 0 #9a6a06, 0 12px 20px rgba(0, 0, 0, 0.4);
-  transition: transform 0.14s ease;
-}
-
-.node:active {
-  transform: translateY(3px);
-}
-
-.node-done {
-  background: linear-gradient(180deg, #9ff2d2, #46d6a8 60%, #16906b);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 6px 0 #0e6a4f, 0 12px 20px rgba(0, 0, 0, 0.4);
-  color: #05301f;
-}
-
-.node-lock {
-  background: linear-gradient(180deg, #6c5a8c, #4a3868 60%, #33244a);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.2), 0 6px 0 #241733;
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.node-now {
-  animation: bounce-node 1.1s ease-in-out infinite;
-}
-
-@keyframes bounce-node {
-  50% {
-    transform: translateY(-9px) scale(1.06);
+  .btn-gold {
+    color: #6b3d00;
+    background: linear-gradient(180deg, #ffe37e 0%, #ffc22e 55%, #f5a300 100%);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.85),
+      0 6px 0 #c77d00,
+      0 14px 22px rgba(18, 60, 92, 0.25);
   }
-}
 
-.rope {
-  position: absolute;
-  background: repeating-linear-gradient(90deg, rgba(255, 233, 168, 0.75) 0 8px, rgba(255, 233, 168, 0.25) 8px 16px);
-  border-radius: 999px;
-  height: 7px;
-}
-
-.chapter-head {
-  border-radius: var(--radius-bubble);
-  padding: 14px 18px;
-  color: #241033;
-  font-weight: 900;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
-  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5), 0 10px 24px rgba(0, 0, 0, 0.35);
-}
-
-/* ── полоски прогресса ──────────────────────────────────────────────────── */
-
-.bar {
-  height: 14px;
-  border-radius: 999px;
-  background: rgba(10, 5, 22, 0.6);
-  border: 2px solid rgba(255, 255, 255, 0.16);
-  overflow: hidden;
-}
-
-.bar > i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #7ad4ff, #46d6a8 45%, #ffc837);
-  background-size: 200% 100%;
-  animation: slide-grad 2.4s linear infinite;
-  transition: width 0.4s cubic-bezier(0.2, 1, 0.3, 1);
-}
-
-@keyframes slide-grad {
-  to {
-    background-position: -200% 0;
+  .btn-gold:active {
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 2px 0 #c77d00, 0 6px 12px rgba(18, 60, 92, 0.25);
   }
-}
 
-/* ── прочее движение ────────────────────────────────────────────────────── */
-
-.float {
-  animation: float 3s ease-in-out infinite;
-}
-
-@keyframes float {
-  50% {
-    transform: translateY(-6px);
+  .btn-candy {
+    color: #fff;
+    background: linear-gradient(180deg, #ff92a8 0%, #ff4d6d 55%, #e0264a 100%);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 6px 0 #a31232, 0 14px 22px rgba(18, 60, 92, 0.25);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.15);
   }
-}
 
-.wiggle {
-  animation: wiggle 0.9s ease-in-out infinite;
-}
-
-@keyframes wiggle {
-  0%,
-  100% {
-    transform: rotate(-4deg);
+  .btn-candy:active {
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), 0 2px 0 #a31232, 0 6px 12px rgba(18, 60, 92, 0.25);
   }
-  50% {
-    transform: rotate(4deg);
+
+  .btn-mint {
+    color: #fff;
+    background: linear-gradient(180deg, #9aee74 0%, #43c93e 55%, #2ba32c 100%);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 6px 0 #1d7a20, 0 14px 22px rgba(18, 60, 92, 0.25);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
   }
-}
 
-.rise {
-  animation: rise 0.5s cubic-bezier(0.2, 1.3, 0.4, 1) both;
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(18px) scale(0.94);
+  .btn-mint:active {
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), 0 2px 0 #1d7a20, 0 6px 12px rgba(18, 60, 92, 0.25);
   }
-}
 
-.star-drop {
-  animation: star-drop 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both;
-}
-
-@keyframes star-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-40px) scale(2.1) rotate(-25deg);
+  .btn-ghost {
+    color: var(--color-ink);
+    background: rgba(255, 255, 255, 0.92);
+    border: 2px solid rgba(34, 54, 79, 0.14);
+    box-shadow: 0 5px 0 rgba(34, 54, 79, 0.12), 0 10px 18px rgba(18, 60, 92, 0.15);
   }
-}
 
-.title-3d {
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  color: #ffe9a8;
-  text-shadow: 0 2px 0 #b8791b, 0 4px 0 #7d4d08, 0 10px 22px rgba(0, 0, 0, 0.45);
-}
+  .btn-lg {
+    padding: 16px 34px;
+    font-size: 20px;
+  }
 
-.no-scroll::-webkit-scrollbar {
-  display: none;
-}
+  /* Пульс у кнопки «Играть» — как в топ-клиентах жанра. */
+  .btn-ready {
+    animation: breathe 1.6s ease-in-out infinite;
+  }
 
-.no-scroll {
-  scrollbar-width: none;
-}
+  @keyframes breathe {
+    50% {
+      transform: scale(1.045);
+    }
+  }
 
-/* Вырезы телефонов: в WebView VK шапка и пояс бустеров идут до края экрана,
-   поэтому нижняя/верхняя подушка берётся из safe-area, а не из фиксированного отступа. */
-.pt-safe {
-  padding-top: max(0.75rem, env(safe-area-inset-top));
-}
+  /* ── чипы и счётчики ────────────────────────────────────────────────────── */
 
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px 5px 6px;
+    border-radius: 999px;
+    font-weight: 900;
+    font-size: 14px;
+    color: var(--color-ink);
+    background: rgba(255, 255, 255, 0.95);
+    border: 2px solid #ffffff;
+    box-shadow: inset 0 1px 0 #ffffff, 0 5px 12px rgba(18, 60, 92, 0.18);
+  }
+
+  .chip-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+  }
+
+  .badge {
+    position: absolute;
+    top: -7px;
+    right: -6px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #ff8dbf, #e01f6a);
+    border: 2px solid #fff;
+    font-size: 12px;
+    font-weight: 900;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 4px 10px rgba(18, 60, 92, 0.35);
+  }
+
+  /* ── шторки и модалки ───────────────────────────────────────────────────── */
+
+  .sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    background: rgba(16, 48, 76, 0.45);
+    backdrop-filter: blur(6px);
+    animation: fade 0.2s ease;
+  }
+
+  .sheet {
+    width: min(520px, 100%);
+    max-height: 88vh;
+    overflow: auto;
+    padding: 20px;
+    animation: pop-in 0.32s cubic-bezier(0.2, 1.4, 0.4, 1);
+  }
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(26px) scale(0.9);
+    }
+  }
+
+  /* ── карта уровней ──────────────────────────────────────────────────────── */
+
+  .node {
+    position: absolute;
+    width: 62px;
+    height: 62px;
+    /* центрим по «левой» точке тропы без transform: инлайновый transform убивал
+       и :active, и подпрыгивание текущего узла */
+    margin-left: -31px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 900;
+    font-size: 19px;
+    color: #fff;
+    background: linear-gradient(180deg, #93d9ff, #2ea8ef 55%, #1583cd);
+    border: 3px solid #ffffff;
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.65), 0 6px 0 #0d5f9c, 0 12px 20px rgba(18, 60, 92, 0.3);
+    text-shadow: 0 2px 0 rgba(13, 95, 156, 0.6);
+    transition: transform 0.14s ease;
+  }
+
+  .node:active {
+    transform: translateY(3px);
+  }
+
+  .node-done {
+    background: linear-gradient(180deg, #a9f27e, #46c93a 55%, #2c9a24);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 6px 0 #1d7a18, 0 12px 20px rgba(18, 60, 92, 0.3);
+    text-shadow: 0 2px 0 rgba(20, 110, 20, 0.55);
+  }
+
+  .node-lock {
+    background: linear-gradient(180deg, #c6d3e0, #93a6b9 60%, #7b8da1);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 6px 0 #5f7285;
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: none;
+  }
+
+  .node-now {
+    animation: bounce-node 1.1s ease-in-out infinite;
+  }
+
+  @keyframes bounce-node {
+    50% {
+      transform: translateY(-9px) scale(1.06);
+    }
+  }
+
+  .rope {
+    position: absolute;
+    background: repeating-linear-gradient(90deg, rgba(146, 100, 52, 0.75) 0 8px, rgba(146, 100, 52, 0.3) 8px 16px);
+    border-radius: 999px;
+    height: 7px;
+  }
+
+  .chapter-head {
+    border-radius: var(--radius-bubble);
+    padding: 14px 18px;
+    color: #241033;
+    font-weight: 900;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5), 0 10px 24px rgba(18, 60, 92, 0.3);
+  }
+
+  /* ── живая сцена главы ────────────────────────────────────────────────── */
+
+  .chapter-art {
+    background-repeat: repeat-y;
+    background-size: 100% auto;
+    will-change: transform;
+  }
+
+  /* Цвет главы поверх фототекстуры: тайл остаётся зелёным, но у каждой главы
+     своя температура света. */
+  .chapter-tint {
+    mix-blend-mode: soft-light;
+    opacity: 0.5;
+  }
+
+  /* Вуаль читаемости: номера узлов и пунктир тропы не должны тонуть в траве. */
+  .chapter-scrim {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 248, 220, 0.24)),
+      radial-gradient(120% 55% at 50% 0%, rgba(255, 252, 232, 0.5), rgba(255, 252, 232, 0) 62%);
+  }
+
+  .chapter-sheen {
+    background: linear-gradient(104deg, transparent 40%, rgba(255, 255, 255, 0.3) 50%, transparent 60%);
+    background-size: 260% 100%;
+    animation: sheen 13s ease-in-out infinite;
+  }
+
+  @keyframes sheen {
+    0%,
+    55% {
+      background-position: 140% 0;
+    }
+    100% {
+      background-position: -40% 0;
+    }
+  }
+
+  .decor {
+    position: absolute;
+    z-index: 5;
+    pointer-events: none;
+    /* тень уже запечена в PNG (tools/slice-atlas.mjs, grounded), здесь только
+       мягкое рассеивание, чтобы объект не висел над газоном */
+    filter: drop-shadow(0 3px 6px rgba(20, 74, 40, 0.18));
+  }
+
+  .decor > img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .dc-sway {
+    transform-origin: 50% 100%;
+    animation: sway 6.5s ease-in-out infinite;
+  }
+
+  @keyframes sway {
+    0%,
+    100% {
+      transform: rotate(-1.5deg);
+    }
+    50% {
+      transform: rotate(1.5deg);
+    }
+  }
+
+  .dc-bob {
+    animation: bob 4.4s ease-in-out infinite;
+  }
+
+  @keyframes bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-3px);
+    }
+  }
+
+  .dc-glow {
+    animation: glow 3.6s ease-in-out infinite;
+  }
+
+  @keyframes glow {
+    0%,
+    100% {
+      filter: brightness(1);
+    }
+    50% {
+      filter: brightness(1.24) saturate(1.12);
+    }
+  }
+
+  /* Светлячки-пылинки: четыре на главу, позиции и фазы детерминированы. */
+  .mote {
+    position: absolute;
+    z-index: 6;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    pointer-events: none;
+    background: radial-gradient(circle, rgba(255, 250, 205, 0.95), rgba(255, 236, 120, 0) 70%);
+    animation: mote 7.5s ease-in-out infinite;
+  }
+
+  @keyframes mote {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0);
+      opacity: 0.15;
+    }
+    50% {
+      transform: translate3d(11px, -18px, 0);
+      opacity: 0.95;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chapter-sheen,
+    .dc-sway,
+    .dc-bob,
+    .dc-glow,
+    .mote {
+      animation: none;
+    }
+  }
+
+  /* ── полоски прогресса ──────────────────────────────────────────────────── */
+
+  .bar {
+    height: 14px;
+    border-radius: 999px;
+    background: rgba(34, 54, 79, 0.14);
+    border: 2px solid rgba(255, 255, 255, 0.8);
+    overflow: hidden;
+  }
+
+  .bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #59d44f, #9be34d 45%, #ffc837);
+    background-size: 200% 100%;
+    animation: slide-grad 2.4s linear infinite;
+    transition: width 0.4s cubic-bezier(0.2, 1, 0.3, 1);
+  }
+
+  @keyframes slide-grad {
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  /* ── прочее движение ────────────────────────────────────────────────────── */
+
+  .float {
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    50% {
+      transform: translateY(-6px);
+    }
+  }
+
+  .wiggle {
+    animation: wiggle 0.9s ease-in-out infinite;
+  }
+
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: rotate(-4deg);
+    }
+    50% {
+      transform: rotate(4deg);
+    }
+  }
+
+  .rise {
+    animation: rise 0.5s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(18px) scale(0.94);
+    }
+  }
+
+  .star-drop {
+    animation: star-drop 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  }
+
+  @keyframes star-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-40px) scale(2.1) rotate(-25deg);
+    }
+  }
+
+  /* Заголовки на небе: белый текст с синей объёмной гранью, как у топ-игр жанра. */
+  .title-3d {
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    color: #ffffff;
+    text-shadow: 0 2px 0 #2b8fdd, 0 4px 0 #1668ab, 0 10px 22px rgba(13, 60, 95, 0.4);
+  }
+
+  /* Заголовки на кремовых шторках: тёмный текст с белым тиснением. */
+  .sheet-title {
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    color: var(--color-ink);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+
+  .no-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scroll {
+    scrollbar-width: none;
+  }
+
+  /* Вырезы телефонов: в WebView VK шапка и пояс бустеров идут до края экрана,
+     поэтому нижняя/верхняя подушка берётся из safe-area, а не из фиксированного отступа. */
+  .pt-safe {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+  }
+
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
 }

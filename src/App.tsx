@@ -28,7 +28,7 @@ export default function App() {
 
   return (
     <MetaProvider>
-      <main className="sky stars-bg relative min-h-dvh w-full overflow-hidden">
+      <main className="sky clouds-bg relative min-h-dvh w-full overflow-hidden">
         <Shell />
       </main>
     </MetaProvider>

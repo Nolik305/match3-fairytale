@@ -87,7 +87,7 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
           </button>
           <button
             className="btn btn-sky"
-            style={{ background: "linear-gradient(180deg,#a8e6ff,#7ad4ff 55%,#2f8fe0)", color: "#06283d" }}
+            style={{ background: "linear-gradient(180deg,#a8e6ff,#5cc0ff 55%,#0b84d8)", color: "#06283d" }}
             onClick={() => {
               void share("Сказочные кристаллы", "Три в ряд с русскими сказками — играй со мной!");
               dispatch({ t: "share", coins: SHARE_COINS });

@@ -23,7 +23,7 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
             <div
               key={p.day}
               className={`flex flex-col items-center gap-1 rounded-[18px] border-2 p-2 ${
-                taken ? "border-mint/50 bg-mint/10 opacity-60" : isToday ? "hot-ring" : "border-white/15 bg-white/5"
+                taken ? "border-mint/60 bg-mint/15 opacity-60" : isToday ? "hot-ring" : "border-white/70 bg-white/60"
               }`}
             >
               <span className="text-[11px] font-black opacity-70">День {p.day}</span>

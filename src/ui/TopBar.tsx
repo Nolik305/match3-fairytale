@@ -26,7 +26,7 @@ function Chip({ kind, value, onClick, hint }: { kind: string; value: string; onC
  * Шапка с валютами: счётчики энергии живут от реального времени — тик раз в
  * секунду нужен только пока шкала не полная.
  */
-export function TopBar({ onAddCoins, onAddEnergy }: { onAddCoins?: () => void; onAddEnergy?: () => void }) {
+export function TopBar({ onAddCoins, onAddEnergy, className = "" }: { onAddCoins?: () => void; onAddEnergy?: () => void; className?: string }) {
   const { state } = useMeta();
   const [, tick] = useState(0);
   useEffect(() => {
@@ -37,7 +37,7 @@ export function TopBar({ onAddCoins, onAddEnergy }: { onAddCoins?: () => void; o
 
   const left = msToNextEnergy(state);
   return (
-    <div className="flex items-center gap-2">
+    <div className={`flex items-center gap-2 ${className}`}>
       <Chip kind="coin" value={state.coins.toLocaleString("ru-RU")} onClick={onAddCoins} hint="Монеты" />
       <Chip kind="gem" value={String(state.gems)} onClick={onAddCoins} hint="Кристаллы" />
       <Chip

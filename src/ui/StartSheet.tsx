@@ -70,7 +70,7 @@ export function StartSheet({
           <div className="text-[20px] text-gold-2">{three}</div>
         </div>
       </div>
-      {level.hint && <p className="mb-3 rounded-2xl bg-black/25 p-3 text-[14px] leading-snug text-gold-2">{level.hint}</p>}
+      {level.hint && <p className="mb-3 rounded-2xl bg-gold/15 p-3 text-[14px] leading-snug text-gold-2">{level.hint}</p>}
 
       <div className="mb-4">
         <div className="mb-2 text-[13px] font-black uppercase tracking-wide opacity-70">Взять с собой</div>
@@ -82,7 +82,7 @@ export function StartSheet({
               <button
                 key={b.stock}
                 className={`grid h-[68px] w-[68px] place-content-center gap-0.5 rounded-2xl border-2 ${
-                  on ? "-translate-y-1 border-gold bg-gold/25" : owned > 0 ? "border-white/25 bg-white/10" : "border-white/10 bg-black/30 opacity-50"
+                  on ? "-translate-y-1 border-gold bg-gold/25" : owned > 0 ? "border-ink/15 bg-white" : "border-ink/10 bg-ink/5 opacity-50"
                 }`}
                 onClick={() => toggle(b.stock)}
                 title={`${b.label} · в запасе ${owned}`}

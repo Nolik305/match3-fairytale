@@ -36,7 +36,7 @@ export function BoosterBar({
           <button
             key={kind}
             className={`relative grid h-[62px] w-[62px] place-items-center rounded-2xl border-2 transition ${
-              armed === kind ? "border-gold bg-gold/25 -translate-y-1" : "border-white/20 bg-white/10"
+              armed === kind ? "border-gold bg-gold/40 -translate-y-1" : "border-white/85 bg-white/80"
             }`}
             onClick={() => (owned > 0 ? onArm(kind) : onBuy(kind))}
             title={owned > 0 ? label : `${label} · ${price} монет`}
@@ -45,7 +45,7 @@ export function BoosterBar({
             {owned > 0 ? (
               <span className="badge">{owned}</span>
             ) : (
-              <span className={`absolute bottom-0.5 text-[11px] font-black ${affordable ? "text-gold-2" : "text-candy-2"}`}>
+              <span className={`absolute bottom-0.5 text-[11px] font-black ${affordable ? "text-gold-2" : "text-candy"}`}>
                 {price}
               </span>
             )}

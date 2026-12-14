@@ -42,7 +42,7 @@ export function EventSheet({ onClose }: { onClose: () => void }) {
             <button
               key={step.step}
               className={`w-[124px] shrink-0 rounded-[20px] border-2 p-2 text-center ${
-                taken ? "border-mint/50 opacity-60" : ready ? "hot-ring" : "border-white/15"
+                taken ? "border-mint/60 opacity-60" : ready ? "hot-ring" : "border-white/70"
               }`}
               disabled={!ready || taken}
               onClick={() =>

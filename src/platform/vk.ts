@@ -22,7 +22,7 @@ export async function initVK(): Promise<boolean> {
 }
 
 /**
- * Настройка контейнера под игру: тёмный статус-бар в цвет неба, такое же поле
+ * Настройка контейнера под игру: светлый статус-бар в цвет неба, такое же поле
  * навигации на Android и выключенный свайп-назад — иначе перетягивание фишки
  * влево выкидывает из уровня.
  */
@@ -30,13 +30,13 @@ async function tuneContainer(): Promise<void> {
   try {
     await bridge.send("VKWebAppSetViewSettings", {
       status_bar_style: "dark",
-      action_bar_color: "#2b1a4d",
-      navigation_bar_color: "#2b1a4d",
+      action_bar_color: "#58b8f0",
+      navigation_bar_color: "#58b8f0",
     });
   } catch {
     /* старые версии клиента не знают про navigation_bar_color */
     try {
-      await bridge.send("VKWebAppSetViewSettings", { status_bar_style: "dark", action_bar_color: "#2b1a4d" });
+      await bridge.send("VKWebAppSetViewSettings", { status_bar_style: "dark", action_bar_color: "#58b8f0" });
     } catch {
       /* и про action_bar_color тоже — не критично */
     }

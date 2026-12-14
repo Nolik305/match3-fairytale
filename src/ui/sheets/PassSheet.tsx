@@ -55,8 +55,8 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
         {tiers.map((tier) => {
           const open = current >= tier.tier;
           return (
-            <div key={tier.tier} className="mb-2 flex items-center gap-2 rounded-[20px] border-2 border-white/12 bg-white/5 p-2">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/40 text-[13px] font-black text-gold-2">
+            <div key={tier.tier} className="mb-2 flex items-center gap-2 rounded-[20px] border-2 border-white/70 bg-white/60 p-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink/85 text-[13px] font-black text-white">
                 {tier.tier}
               </span>
               <button
@@ -69,7 +69,7 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
                 </span>
                 <span className="text-[11px] opacity-70">{claimed(tier.tier, false) ? "забрано" : "обычная"}</span>
               </button>
-              <div className="h-8 w-px bg-white/15" />
+              <div className="h-8 w-px bg-ink/15" />
               <button
                 className={`flex flex-1 items-center justify-between gap-2 rounded-2xl px-2 py-1 ${state.passPremium ? "bg-gold/15" : "opacity-60"}`}
                 disabled={!open || !state.passPremium || claimed(tier.tier, true)}
