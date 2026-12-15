@@ -18,7 +18,27 @@ export const FX = {
   petal: "fx_petal",
 } as const;
 
-function radial(ctx: CanvasRenderingContext2D, size: number, inner: string, outer: string): void {  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+/**
+ * Сгенерированные канвасы живут на уровне модуля и переживают уничтожение Phaser.Game:
+ * вход во второй уровень не перерисовывает пиксели заново, остаётся только
+ * загрузить их в новый GL-контекст. Ключ — имя текстуры.
+ */
+const gen = new Map<string, HTMLCanvasElement>();
+
+export function cachedCanvas(key: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  let c = gen.get(key);
+  if (!c) {
+    c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d")!);
+    gen.set(key, c);
+  }
+  return c;
+}
+
+function radial(ctx: CanvasRenderingContext2D, size: number, inner: string, outer: string): void {
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
   g.addColorStop(0, inner);
   g.addColorStop(0.55, outer);
   g.addColorStop(1, "rgba(0,0,0,0)");
@@ -26,62 +46,222 @@ function radial(ctx: CanvasRenderingContext2D, size: number, inner: string, oute
   ctx.fillRect(0, 0, size, size);
 }
 
-/** Вызывается один раз из BootScene. */
+/** Вызывается из BootScene: рисует (или берёт из кеша) канвасы и вешает их на сцену. */
 export function buildFxTextures(scene: Phaser.Scene): void {
-  const make = (key: string, size: number, draw: (ctx: CanvasRenderingContext2D) => void): void => {
-    if (scene.textures.exists(key)) return;
-    const tex = scene.textures.createCanvas(key, size, size);
-    if (!tex) return;
-    const ctx = tex.getContext();
-    ctx.clearRect(0, 0, size, size);
-    draw(ctx);
-    tex.refresh();
-  };
+  for (const s of SOURCES) {
+    if (!scene.textures.exists(s.key)) scene.textures.addCanvas(s.key, cachedCanvas(s.key, s.size, s.size, s.draw));
+  }
+  for (const s of SHEETS) buildSheet(scene, s.key, s.fw, s.n, s.draw);
+}
 
-  make(FX.dot, 64, (ctx) => radial(ctx, 64, "rgba(255,255,255,1)", "rgba(255,255,255,0.35)"));
-  make(FX.glow, 128, (ctx) => radial(ctx, 128, "rgba(255,255,255,0.85)", "rgba(255,255,255,0.18)"));
-  make(FX.ring, 128, (ctx) => {
-    ctx.strokeStyle = "rgba(255,255,255,1)";
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.arc(64, 64, 52, 0, Math.PI * 2);
-    ctx.stroke();
-  });
-  make(FX.shard, 32, (ctx) => {
-    ctx.fillStyle = "rgba(255,255,255,1)";
-    ctx.beginPath();
-    ctx.moveTo(16, 2);
-    ctx.lineTo(28, 24);
-    ctx.lineTo(4, 24);
-    ctx.closePath();
-    ctx.fill();
-  });
-  make(FX.spark, 48, (ctx) => {
-    ctx.fillStyle = "rgba(255,255,255,1)";
-    for (let i = 0; i < 4; i++) {
-      ctx.save();
-      ctx.translate(24, 24);
-      ctx.rotate((i * Math.PI) / 2);
+const SOURCES: { key: string; size: number; draw: (ctx: CanvasRenderingContext2D) => void }[] = [
+  { key: FX.dot, size: 64, draw: (ctx) => radial(ctx, 64, "rgba(255,255,255,1)", "rgba(255,255,255,0.35)") },
+  { key: FX.glow, size: 128, draw: (ctx) => radial(ctx, 128, "rgba(255,255,255,0.85)", "rgba(255,255,255,0.18)") },
+  {
+    key: FX.ring,
+    size: 128,
+    draw: (ctx) => {
+      ctx.strokeStyle = "rgba(255,255,255,1)";
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.moveTo(0, -22);
-      ctx.lineTo(6, -4);
-      ctx.lineTo(0, 0);
-      ctx.lineTo(-6, -4);
+      ctx.arc(64, 64, 52, 0, Math.PI * 2);
+      ctx.stroke();
+    },
+  },
+  {
+    key: FX.shard,
+    size: 32,
+    draw: (ctx) => {
+      ctx.fillStyle = "rgba(255,255,255,1)";
+      ctx.beginPath();
+      ctx.moveTo(16, 2);
+      ctx.lineTo(28, 24);
+      ctx.lineTo(4, 24);
+      ctx.closePath();
+      ctx.fill();
+    },
+  },
+  {
+    key: FX.spark,
+    size: 48,
+    draw: (ctx) => {
+      ctx.fillStyle = "rgba(255,255,255,1)";
+      for (let i = 0; i < 4; i++) {
+        ctx.save();
+        ctx.translate(24, 24);
+        ctx.rotate((i * Math.PI) / 2);
+        ctx.beginPath();
+        ctx.moveTo(0, -22);
+        ctx.lineTo(6, -4);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(-6, -4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    },
+  },
+  // Лепесток розы: вытянутая капля, улетает, кувыркаясь, а не как искра.
+  {
+    key: FX.petal,
+    size: 40,
+    draw: (ctx) => {
+      ctx.fillStyle = "rgba(255,255,255,1)";
+      ctx.beginPath();
+      ctx.moveTo(20, 2);
+      ctx.bezierCurveTo(34, 14, 30, 34, 20, 38);
+      ctx.bezierCurveTo(10, 34, 6, 14, 20, 2);
+      ctx.closePath();
+      ctx.fill();
+    },
+  },
+];
+
+/*
+ * Спрайтовые последовательности взрывов: вместо роя твинов по объекту Sprite
+ * проигрывает запечённый флапбук. На каскаде это меньше живых объектов и
+ * твинов (было 13 на blast, стало ~8), а кадры рисованные — ядро, два кольца
+ * и лучи, которых твинами не набрать. Пиксели белые: тон перемножает цвет,
+ * альфа остаётся.
+ */
+
+export const FX_POP = "fx_pop_seq";
+export const FX_BLAST = "fx_blast_seq";
+const POP_F = 64;
+const POP_N = 6;
+const BLAST_F = 128;
+const BLAST_N = 8;
+
+function radialAt(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, a: number): void {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(255,255,255,${a})`);
+  g.addColorStop(0.55, `rgba(255,255,255,${a * 0.4})`);
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+function drawPopFrame(ctx: CanvasRenderingContext2D, i: number): void {
+  const t = i / (POP_N - 1);
+  const ease = 1 - (1 - t) * (1 - t);
+  ctx.save();
+  ctx.translate(POP_F / 2, POP_F / 2);
+  const coreA = Math.max(0, 1 - t * 1.7);
+  if (coreA > 0) radialAt(ctx, 0, 0, 14 + ease * 14, coreA);
+  const ringA = Math.max(0, 0.9 - t);
+  if (ringA > 0) {
+    ctx.strokeStyle = `rgba(255,255,255,${ringA})`;
+    ctx.lineWidth = 7 * (1 - t) + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7 + ease * 22, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const shardA = Math.max(0, 1 - t * 1.3);
+  if (shardA > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${shardA})`;
+    for (let k = 0; k < 6; k++) {
+      ctx.save();
+      ctx.rotate((k / 6) * Math.PI * 2 + 0.6);
+      ctx.translate(6 + ease * 22, 0);
+      const sq = 1 - t * 0.55;
+      ctx.scale(sq, sq);
+      ctx.beginPath();
+      ctx.moveTo(6, 0);
+      ctx.lineTo(-4, 3.4);
+      ctx.lineTo(-4, -3.4);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
-  });
-  // Лепесток розы: вытянутая капля, улетает, кувыркаясь, а не как искра.
-  make(FX.petal, 40, (ctx) => {
-    ctx.fillStyle = "rgba(255,255,255,1)";
+  }
+  ctx.restore();
+}
+
+function drawBlastFrame(ctx: CanvasRenderingContext2D, i: number): void {
+  const t = i / (BLAST_N - 1);
+  const ease = 1 - (1 - t) * (1 - t);
+  ctx.save();
+  ctx.translate(BLAST_F / 2, BLAST_F / 2);
+  const coreA = Math.max(0, 1 - t * 1.9);
+  if (coreA > 0) radialAt(ctx, 0, 0, 22 + ease * 16, coreA);
+  const ringA = Math.max(0, 0.95 - t * 0.9);
+  if (ringA > 0) {
+    ctx.strokeStyle = `rgba(255,255,255,${ringA})`;
+    ctx.lineWidth = 14 * (1 - t) + 2;
     ctx.beginPath();
-    ctx.moveTo(20, 2);
-    ctx.bezierCurveTo(34, 14, 30, 34, 20, 38);
-    ctx.bezierCurveTo(10, 34, 6, 14, 20, 2);
-    ctx.closePath();
-    ctx.fill();
+    ctx.arc(0, 0, 14 + ease * 46, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const ring2 = Math.max(0, 0.8 - t * 1.1);
+  if (ring2 > 0) {
+    ctx.strokeStyle = `rgba(255,255,255,${ring2})`;
+    ctx.lineWidth = 4 * (1 - t) + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 6 + ease * 28, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const rayA = Math.max(0, 0.75 - t * 0.95);
+  if (rayA > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${rayA})`;
+    for (let k = 0; k < 8; k++) {
+      ctx.save();
+      ctx.rotate((k / 8) * Math.PI * 2 + 0.4);
+      const r0 = 16 + ease * 18;
+      const r1 = r0 + 10 + ease * 16;
+      ctx.beginPath();
+      ctx.moveTo(r0, -3.5);
+      ctx.lineTo(r1, 0);
+      ctx.lineTo(r0, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+const SHEETS = [
+  { key: FX_POP, fw: POP_F, n: POP_N, draw: drawPopFrame },
+  { key: FX_BLAST, fw: BLAST_F, n: BLAST_N, draw: drawBlastFrame },
+] as const;
+
+function sheetCanvas(key: string, fw: number, n: number, draw: (ctx: CanvasRenderingContext2D, i: number) => void): HTMLCanvasElement {
+  return cachedCanvas(key, fw * n, fw, (ctx) => {
+    for (let i = 0; i < n; i++) {
+      ctx.save();
+      ctx.translate(i * fw, 0);
+      draw(ctx, i);
+      ctx.restore();
+    }
   });
+}
+
+function buildSheet(scene: Phaser.Scene, key: string, fw: number, n: number, draw: (ctx: CanvasRenderingContext2D, i: number) => void): void {
+  if (scene.textures.exists(key)) return;
+  const canvas = sheetCanvas(key, fw, n, draw);
+  const tex = scene.textures.create(key, canvas, fw * n, fw);
+  if (!tex) return;
+  tex.add("__BASE", 0, 0, 0, fw * n, fw);
+  for (let i = 0; i < n; i++) tex.add(i, 0, i * fw, 0, fw, fw);
+}
+
+/**
+ * Анимации живут в менеджере активной сцены — регистрируются в GameScene:
+ * BootScene к моменту эффектов уже выгружена.
+ */
+export function buildFxAnims(scene: Phaser.Scene): void {
+  const def = (key: string, sheet: string, n: number, ms: number): void => {
+    if (scene.anims.exists(key)) return;
+    scene.anims.create({ key, frames: scene.anims.generateFrameNumbers(sheet, { start: 0, end: n - 1 }), duration: ms });
+  };
+  def("fx-pop", FX_POP, POP_N, 260 * FX_SLOW);
+  def("fx-blast", FX_BLAST, BLAST_N, 340 * FX_SLOW);
+}
+
+/** Без сцены и Phaser: только накрасить канвасы в модульный кеш (прогрев на карте). */
+export function prewarmFxTextures(): void {
+  for (const s of SOURCES) cachedCanvas(s.key, s.size, s.size, s.draw);
+  for (const s of SHEETS) sheetCanvas(s.key, s.fw, s.n, s.draw);
 }
 
 type T = Phaser.Scene;
@@ -110,17 +290,18 @@ function vanish(scene: T, obj: Phaser.GameObjects.Image | Phaser.GameObjects.Rec
   });
 }
 
+/** Один Sprite проигрывает флапбук и сам себя уничтожает; случайный поворот снимает повторяемость. */
+function flip(scene: T, sheet: string, anim: string, x: number, y: number, color: number, size: number, blend: Phaser.BlendModes, delay = 0): void {
+  if (!scene.anims.exists(anim) || !scene.textures.exists(sheet)) return;
+  const s = scene.add.sprite(x, y, sheet, 0).setTint(color).setBlendMode(blend);
+  s.setScale(size / s.frame.width).setRotation(Math.random() * Math.PI * 2);
+  s.once("animationcomplete", () => s.destroy());
+  s.play({ key: anim, delay });
+}
+
 export function pop(scene: T, x: number, y: number, color: number, size: number): void {
-  const dot = tinted(scene, FX.dot, x, y, color, size * 1.6);
-  scene.tweens.add({
-    targets: dot,
-    scale: dot.scale * 1.9,
-    alpha: 0,
-    duration: 260 * FX_SLOW,
-    ease: "Back.easeOut",
-    onComplete: () => dot.destroy(),
-  });
-  sparks(scene, x, y, color, 5, size);
+  flip(scene, FX_POP, "fx-pop", x, y, color, size * 1.9, Phaser.BlendModes.ADD);
+  sparks(scene, x, y, color, 3, size);
 }
 
 export function sparks(scene: T, x: number, y: number, color: number, count: number, reach: number): void {
@@ -355,14 +536,11 @@ export function ring(scene: T, x: number, y: number, color: number, radius: numb
   });
 }
 
-/** Взрыв бомбы: кольцо, россыпь и тряска камеры. */
+/** Взрыв бомбы: спрайтовый флапбук (ядро+кольца+лучи), россыпь и тряска камеры. */
 export function blast(scene: T, x: number, y: number, radius: number, color = 0xffc837): void {
-  ring(scene, x, y, color, radius);
-  ring(scene, x, y, 0xffffff, radius * 0.6, 300);
-  const glow = tinted(scene, FX.glow, x, y, color, radius * 2.6);
-  glow.setBlendMode(Phaser.BlendModes.SCREEN);
-  scene.tweens.add({ targets: glow, alpha: 0, scale: glow.scale * 0.6, duration: 340 * FX_SLOW, onComplete: () => glow.destroy() });
-  sparks(scene, x, y, color, 10, radius * 0.7);
+  flip(scene, FX_BLAST, "fx-blast", x, y, color, radius * 2.7, Phaser.BlendModes.SCREEN);
+  flip(scene, FX_BLAST, "fx-blast", x, y, 0xffffff, radius * 1.7, Phaser.BlendModes.ADD, 90);
+  sparks(scene, x, y, color, 6, radius * 0.7);
   scene.cameras.main.shake(140 * FX_SLOW, 0.006);
 }
 
@@ -407,7 +585,7 @@ export function charge(scene: T, sprite: Phaser.GameObjects.Image, ms = 130): vo
   scene.tweens.add({ targets: sprite, displayWidth: base * 1.45, displayHeight: base * 1.45, duration: ms, ease: "Back.easeIn" });
 }
 
-/** Смерть спецфишки: белая вспышка-звезда и цветные осколки из её центра. */
+/** Смерть спецфишки: спрайтовая вспышка-звезда и цветные осколки из её центра. */
 export function specialVanish(scene: T, sprite: Phaser.GameObjects.Image, color: number, cell: number): void {
   const x = sprite.x;
   const y = sprite.y;
@@ -420,10 +598,9 @@ export function specialVanish(scene: T, sprite: Phaser.GameObjects.Image, color:
     ease: "Cubic.easeOut",
     onComplete: () => sprite.destroy(),
   });
-  const s = tinted(scene, FX.spark, x, y, 0xffffff, cell * 1.6);
-  s.setRotation(Math.random() * Math.PI);
-  scene.tweens.add({ targets: s, scale: s.scale * 1.6, alpha: 0, duration: 260, ease: "Quad.easeOut", onComplete: () => s.destroy() });
-  sparks(scene, x, y, color, 8, cell * 1.1);
+  flip(scene, FX_POP, "fx-pop", x, y, 0xffffff, cell * 2.2, Phaser.BlendModes.ADD);
+  flip(scene, FX_POP, "fx-pop", x, y, color, cell * 1.7, Phaser.BlendModes.ADD, 70);
+  sparks(scene, x, y, color, 4, cell * 1.1);
 }
 
 export function sparkle(scene: T, x: number, y: number, size: number, color = 0xfff7e6): void {

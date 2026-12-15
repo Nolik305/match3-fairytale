@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { buildFxTextures } from "./fx";
+import { buildFxTextures, cachedCanvas, prewarmFxTextures } from "./fx";
 
 /**
  * Генерируемые поверхности поля: подложка клетки, рамка выделения и «тарелка»
@@ -16,53 +16,85 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-export function buildSurfaceTextures(scene: Phaser.Scene, cell = 96): void {
-  const make = (key: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): void => {
-    if (scene.textures.exists(key)) return;
-    const tex = scene.textures.createCanvas(key, w, h);
-    if (!tex) return;
-    draw(tex.getContext());
-    tex.refresh();
-  };
-
+const SURFACES: { key: string; w: number; h: number; draw: (ctx: CanvasRenderingContext2D, cell: number) => void }[] = [
   // Шахметная подложка клетки: едва заметная, чтобы фишки читались.
-  make("cell_a", cell, cell, (ctx) => {
-    ctx.fillStyle = "rgba(255,255,255,0.07)";
-    roundRect(ctx, 3, 3, cell - 6, cell - 6, cell * 0.26);
-    ctx.fill();
-  });
-  make("cell_b", cell, cell, (ctx) => {
-    ctx.fillStyle = "rgba(255,255,255,0.13)";
-    roundRect(ctx, 3, 3, cell - 6, cell - 6, cell * 0.26);
-    ctx.fill();
-  });
+  {
+    key: "cell_a",
+    w: 96,
+    h: 96,
+    draw: (ctx, cell) => {
+      ctx.fillStyle = "rgba(255,255,255,0.07)";
+      roundRect(ctx, 3, 3, cell - 6, cell - 6, cell * 0.26);
+      ctx.fill();
+    },
+  },
+  {
+    key: "cell_b",
+    w: 96,
+    h: 96,
+    draw: (ctx, cell) => {
+      ctx.fillStyle = "rgba(255,255,255,0.13)";
+      roundRect(ctx, 3, 3, cell - 6, cell - 6, cell * 0.26);
+      ctx.fill();
+    },
+  },
   // Рамка выделения: жирный золотой контур с внутренним бликом.
-  make("sel", cell, cell, (ctx) => {
-    ctx.strokeStyle = "rgba(255,233,168,0.95)";
-    ctx.lineWidth = 7;
-    roundRect(ctx, 6, 6, cell - 12, cell - 12, cell * 0.24);
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(255,200,55,0.35)";
-    ctx.lineWidth = 16;
-    roundRect(ctx, 6, 6, cell - 12, cell - 12, cell * 0.24);
-    ctx.stroke();
-  });
+  {
+    key: "sel",
+    w: 96,
+    h: 96,
+    draw: (ctx, cell) => {
+      ctx.strokeStyle = "rgba(255,233,168,0.95)";
+      ctx.lineWidth = 7;
+      roundRect(ctx, 6, 6, cell - 12, cell - 12, cell * 0.24);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,200,55,0.35)";
+      ctx.lineWidth = 16;
+      roundRect(ctx, 6, 6, cell - 12, cell - 12, cell * 0.24);
+      ctx.stroke();
+    },
+  },
   // Пульс подсказки: холодный контур, чтобы отличался от выбора.
-  make("hint", cell, cell, (ctx) => {
-    ctx.strokeStyle = "rgba(122,212,255,0.9)";
-    ctx.lineWidth = 6;
-    roundRect(ctx, 8, 8, cell - 16, cell - 16, cell * 0.22);
-    ctx.stroke();
-  });
+  {
+    key: "hint",
+    w: 96,
+    h: 96,
+    draw: (ctx, cell) => {
+      ctx.strokeStyle = "rgba(122,212,255,0.9)";
+      ctx.lineWidth = 6;
+      roundRect(ctx, 8, 8, cell - 16, cell - 16, cell * 0.22);
+      ctx.stroke();
+    },
+  },
   // «Тарелка» поля под шахматкой.
-  make("plate", 64, 64, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 64);
-    g.addColorStop(0, "rgba(93,54,148,0.92)");
-    g.addColorStop(1, "rgba(42,26,73,0.95)");
-    ctx.fillStyle = g;
-    roundRect(ctx, 0, 0, 64, 64, 22);
-    ctx.fill();
-  });
+  {
+    key: "plate",
+    w: 64,
+    h: 64,
+    draw: (ctx) => {
+      const g = ctx.createLinearGradient(0, 0, 0, 64);
+      g.addColorStop(0, "rgba(93,54,148,0.92)");
+      g.addColorStop(1, "rgba(42,26,73,0.95)");
+      ctx.fillStyle = g;
+      roundRect(ctx, 0, 0, 64, 64, 22);
+      ctx.fill();
+    },
+  },
+];
+
+export function buildSurfaceTextures(scene: Phaser.Scene, cell = 96): void {
+  for (const s of SURFACES) {
+    const size = s.w === 96 ? cell : s.w;
+    const key = cell === 96 ? s.key : `${s.key}@${cell}`;
+    if (scene.textures.exists(key)) continue;
+    scene.textures.addCanvas(key, cachedCanvas(key, size, size, (ctx) => s.draw(ctx, cell)));
+  }
+}
+
+/** Прогрев без Phaser-инстанса: красим все генерируемые канвасы в модульный кеш. */
+export function prewarmTextures(): void {
+  prewarmFxTextures();
+  for (const s of SURFACES) cachedCanvas(s.key, s.w, s.h, (ctx) => s.draw(ctx, 96));
 }
 
 /** Первый вход: атласы, эффекты, поверхности. Дальше сцена сама знает уровень. */

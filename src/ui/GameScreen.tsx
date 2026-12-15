@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getLevel } from "../game/levels";
 import { createRun, objectiveProgress } from "../game/engine";
 import type { LevelDef, SpecialKind } from "../game/types";
@@ -7,6 +7,7 @@ import { eventId } from "../meta/events";
 import { dayIndex, EVENT_LEVEL_MIN } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
 import { haptic, isVK } from "../platform/vk";
+import { prewarmTextures } from "../phaser/BootScene";
 import { GameCanvas, type BoardHandle } from "./GameCanvas";
 import type { Hud, RunFinished } from "../phaser/GameScene";
 import { BoosterBar, type RunBooster } from "./BoosterBar";
@@ -27,6 +28,13 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   const [result, setResult] = useState<{ stars: number; score: number; noReward: boolean } | null>(null);
   const [armed, setArmed] = useState<RunBooster | null>(null);
   const board = useRef<BoardHandle | null>(null);
+
+  // Пока игрок читает стартовый лист, красим генерируемые текстуры в общий кеш:
+  // боот уровня тогда только вешает готовые канвасы на новый GL-контекст.
+  useEffect(() => {
+    const t = setTimeout(prewarmTextures, 200);
+    return () => clearTimeout(t);
+  }, []);
 
   const isEvent = level.id >= EVENT_LEVEL_MIN;
   // Снимок на момент входа: ивент, закрытый сегодня, награды больше не даёт —
@@ -153,6 +161,13 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
             onFinish={finish}
             onBooster={(kind) => dispatch({ t: "useBooster", kind })}
           />
+        )}
+        {/* Первые кадры Phaser грузят атлас в новый контекст: пустоту закрываем
+            плашкой, чтобы вход не выглядел зависанием. */}
+        {phase === "play" && !hud && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
+            <span className="card px-4 py-2 text-[14px] font-black">Терем строится…</span>
+          </div>
         )}
         {armed && (
           <div className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-[13px] font-black text-gold-2 drop-shadow">

@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { setSound } from "./audio/sfx";
 import type { LevelDef } from "./game/types";
 import { MetaProvider, useMeta } from "./meta/useMeta";
-import { GameScreen } from "./ui/GameScreen";
 import { LevelMap } from "./ui/LevelMap";
+
+// Phaser весит больше половины бандла: карта не должна ждать его отрисовки.
+// Экран игры подгружается отдельным чанком и прогревается, пока игрок на карте.
+const GameScreen = lazy(() => import("./ui/GameScreen").then((m) => ({ default: m.GameScreen })));
 
 function Shell() {
   const { state } = useMeta();
@@ -13,8 +16,16 @@ function Shell() {
     setSound(state.sound);
   }, [state.sound]);
 
+  useEffect(() => {
+    if (level) return;
+    const t = setTimeout(() => void import("./ui/GameScreen"), 1200);
+    return () => clearTimeout(t);
+  }, [level]);
+
   return level ? (
-    <GameScreen key={level.id} level={level} onExit={() => setLevel(null)} />
+    <Suspense fallback={<div className="grid h-dvh place-items-center text-[15px] font-black opacity-70">Терем строится…</div>}>
+      <GameScreen key={level.id} level={level} onExit={() => setLevel(null)} />
+    </Suspense>
   ) : (
     <LevelMap onPlay={setLevel} />
   );

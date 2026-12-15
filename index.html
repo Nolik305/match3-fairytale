@@ -13,6 +13,10 @@
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- Атласы поля: качаются с первого кадра страницы, а не с момента входа в
+         уровень — «Играть» на медленном сети иначе ждёт полсекунды-две. -->
+    <link rel="preload" as="image" href="%BASE_URL%assets/atlas/board.png" />
+    <link rel="preload" as="image" href="%BASE_URL%assets/atlas/icons.png" />
     <title>Сказочные кристаллы — три в ряд</title>
     <style>
       html,

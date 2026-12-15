@@ -4,7 +4,7 @@ import { isSolid, isSwappable } from "../game/board";
 import { createRun, hint, objectiveProgress, swap, useBooster } from "../game/engine";
 import { BLOCKER_TEXTURES, COMBO_TITLES, SPECIAL_TEXTURES, TILES } from "../game/constants";
 import type { BoosterKind, Cell, GameEvent, LevelDef, Pos, RunState, SpecialKind, TileKind } from "../game/types";
-import { attachGlow, banner, beamSweep, blast, burstFor, charge, flash, FX, FX_SLOW, pop, ring, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
+import { attachGlow, banner, beamSweep, blast, buildFxAnims, burstFor, charge, flash, FX, FX_SLOW, pop, ring, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
 import { arcPoint, entryRow, moveMs, pocketAppearMs, SPECIAL_SCALE, swapArc, swapOffset, swapScale, TILE_SCALE } from "./motion";
 import type { Point } from "./motion";
 
@@ -145,6 +145,9 @@ export class GameScene extends Phaser.Scene {
       this.scene.stop();
       return;
     }
+    // Флапбуки взрывов живут в менеджере анимаций этой сцены (BootScene к этому
+    // моменту уже выгружена), текстуры — общие, пересоздание игры дешёвое.
+    buildFxAnims(this);
     // Сцену Phaser переиспользует: restart() не перезапускает инициализаторы
     // полей, поэтому состояние прошлого забега (замок ввода, очередь влёта,
     // картирование клеток) сбрасываем явно — иначе после победы поле встаёт.
