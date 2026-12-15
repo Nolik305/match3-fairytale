@@ -4,7 +4,7 @@ import { isSolid, isSwappable } from "../game/board";
 import { createRun, hint, objectiveProgress, swap, useBooster } from "../game/engine";
 import { BLOCKER_TEXTURES, COMBO_TITLES, SPECIAL_TEXTURES, TILES } from "../game/constants";
 import type { BoosterKind, Cell, GameEvent, LevelDef, Pos, RunState, SpecialKind, TileKind } from "../game/types";
-import { attachGlow, banner, beam, blast, burstFor, flash, FX, FX_SLOW, pop, ring, scorePopup, sparkle, sparks, tileVanish, VANISH_MS } from "./fx";
+import { attachGlow, banner, beamSweep, blast, burstFor, charge, flash, FX, FX_SLOW, pop, ring, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
 import { arcPoint, entryRow, moveMs, pocketAppearMs, SPECIAL_SCALE, swapArc, swapOffset, swapScale, TILE_SCALE } from "./motion";
 import type { Point } from "./motion";
 
@@ -63,6 +63,9 @@ interface FuseGroup {
   delta: number;
   cascade: number;
   color: number;
+  isClear?: boolean;
+  /** Чистка самой спецфишки: её анимирует fireFx после «заряда», не фитиль. */
+  defer?: boolean;
 }
 
 /**
@@ -97,6 +100,17 @@ export class GameScene extends Phaser.Scene {
   private phaseWait = 0;
   private selection: Pos | null = null;
   private selSprite: Phaser.GameObjects.Image | null = null;
+  /** Фишка, ведома за пальцем: свап должен начинаться из видимого перетаскивания. */
+  private dragSprite: Phaser.GameObjects.Image | null = null;
+  private dragBase = 0;
+  private dragHome: { x: number; y: number } | null = null;
+  /** Сосед, которого раздвигают: чуть едет навстречу, показывая обмен заранее. */
+  private pushSprite: Phaser.GameObjects.Image | null = null;
+  private pushBase = 0;
+  private pushHome: { x: number; y: number } | null = null;
+  private pushKey = -1;
+  /** Точка последнего specialFire: фитиль матча расходится от неё волной. */
+  private lastBlast: Pos | null = null;
   private hints: Phaser.GameObjects.Image[] = [];
   private idle: Phaser.Time.TimerEvent | null = null;
   private dragFrom: Pos | null = null;
@@ -144,6 +158,7 @@ export class GameScene extends Phaser.Scene {
     this.syncBoard(false);
 
     this.input.on("pointerdown", this.onDown, this);
+    this.input.on("pointermove", this.onMove, this);
     this.input.on("pointerup", this.onUp, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
     this.events.once("shutdown", () => this.teardown());
@@ -183,6 +198,14 @@ export class GameScene extends Phaser.Scene {
     this.ended = false;
     this.selection = null;
     this.dragFrom = null;
+    this.dragSprite = null;
+    this.dragBase = 0;
+    this.dragHome = null;
+    this.pushSprite = null;
+    this.pushBase = 0;
+    this.pushHome = null;
+    this.pushKey = -1;
+    this.lastBlast = null;
     this.pending = null;
     this.pendingSecond = null;
     this.phaseWait = 0;
@@ -491,6 +514,7 @@ export class GameScene extends Phaser.Scene {
     const pos = this.posAt(pointer.x, pointer.y);
     if (!pos) {
       this.clearSelection();
+      this.resetDrag();
       return;
     }
     this.armIdle();
@@ -500,6 +524,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.dragFrom = pos;
     if (this.selection && this.isAdjacent(this.selection, pos)) {
+      this.resetDrag(false);
       void this.attemptSwap(this.selection, pos);
       this.clearSelection();
       this.dragFrom = null;
@@ -516,19 +541,125 @@ export class GameScene extends Phaser.Scene {
     this.select(pos);
   }
 
+  /**
+   * Перетаскивание за пальцем в духе Royal Match: фишка приподнимается и едет
+   * к соседу, сосед чуть раздвигается навстречу — «какую фишку я двигу» видно
+   * в момент движения, а не после отпускания. Пересечение половины клетки
+   * commitит свап сразу, без ожидания pointerup.
+   */
+  private onMove = (pointer: Phaser.Input.Pointer): void => {
+    if (this.busy || this.ended || this.pending || !this.dragFrom || !pointer.isDown) return;
+    const from = this.dragFrom;
+    const c = this.center(from);
+    const dx = pointer.x - c.x;
+    const dy = pointer.y - c.y;
+    const horiz = Math.abs(dx) >= Math.abs(dy);
+    const raw = horiz ? dx : dy;
+    const off = Math.min(Math.abs(raw), this.cell);
+    const dir = Math.sign(raw);
+    if (off < this.cell * 0.12) {
+      if (this.dragSprite) this.resetDrag();
+      return;
+    }
+    const sprite = this.spriteAt(from);
+    if (!sprite) {
+      this.dragFrom = null;
+      return;
+    }
+    if (this.dragSprite !== sprite) {
+      this.resetDrag(false);
+      this.tweens.killTweensOf(sprite);
+      this.dragSprite = sprite;
+      this.dragBase = sprite.displayWidth;
+      this.dragHome = c;
+      sprite.setDepth(17);
+    }
+    const k = Math.min(off, this.cell * 0.5);
+    const shift = dir * k;
+    sprite.setPosition(c.x + (horiz ? shift : 0), c.y + (horiz ? 0 : shift));
+    sprite.setDisplaySize(this.dragBase * 1.12, this.dragBase * 1.12);
+    const to: Pos = { r: horiz ? from.r : from.r + dir, c: horiz ? from.c + dir : from.c };
+    const inside = to.r >= 0 && to.c >= 0 && to.r < this.run.board.rows && to.c < this.run.board.cols;
+    const key = inside ? this.keyOf(to) : -1;
+    if (this.pushKey !== key) {
+      this.releasePush();
+      const nb = key >= 0 ? this.spriteAt(to) : undefined;
+      if (nb && nb !== sprite) {
+        this.tweens.killTweensOf(nb);
+        this.pushSprite = nb;
+        this.pushBase = nb.displayWidth;
+        this.pushHome = this.center(to);
+        this.pushKey = key;
+        nb.setDepth(15);
+      }
+    }
+    if (this.pushSprite && this.pushHome) {
+      this.pushSprite.setPosition(this.pushHome.x + (horiz ? shift * 0.35 : 0), this.pushHome.y + (horiz ? 0 : shift * 0.35));
+    }
+    if (inside && off >= this.cell * 0.55) {
+      this.dragFrom = null;
+      this.clearSelection();
+      this.resetDrag(false);
+      void this.attemptSwap(from, to);
+    }
+  };
+
+  /** Снять «ведомую» фишку и раздвигаемого соседа. home=false — оставить где есть. */
+  private resetDrag(home = true): void {
+    const pairs: [Phaser.GameObjects.Image | null, number, { x: number; y: number } | null][] = [
+      [this.dragSprite, this.dragBase, this.dragHome],
+      [this.pushSprite, this.pushBase, this.pushHome],
+    ];
+    this.dragSprite = null;
+    this.dragBase = 0;
+    this.dragHome = null;
+    this.pushSprite = null;
+    this.pushBase = 0;
+    this.pushHome = null;
+    this.pushKey = -1;
+    for (const [sprite, base, homePos] of pairs) {
+      if (!sprite || !sprite.active) continue;
+      this.tweens.killTweensOf(sprite);
+      sprite.setDepth(10);
+      if (home && homePos) {
+        this.tweens.add({ targets: sprite, x: homePos.x, y: homePos.y, displayWidth: base, displayHeight: base, duration: 120, ease: "Back.easeOut" });
+      } else {
+        sprite.setDisplaySize(base, base);
+      }
+    }
+  }
+
+  /** Сосед отпустил роль «раздвигаемого»: вернуть ему вид поля сразу. */
+  private releasePush(): void {
+    const n = this.pushSprite;
+    this.pushSprite = null;
+    this.pushKey = -1;
+    if (!n || !n.active) return;
+    this.tweens.killTweensOf(n);
+    n.setDepth(10);
+    if (this.pushHome) n.setPosition(this.pushHome.x, this.pushHome.y).setDisplaySize(this.pushBase, this.pushBase);
+  }
+
   private onUp(pointer: Phaser.Input.Pointer): void {
     if (this.busy || this.ended || !this.dragFrom) return;
     const from = this.dragFrom;
     this.dragFrom = null;
     const dx = pointer.x - this.center(from).x;
     const dy = pointer.y - this.center(from).y;
-    if (Math.abs(dx) < this.cell * 0.42 && Math.abs(dy) < this.cell * 0.42) return;
+    if (Math.abs(dx) < this.cell * 0.42 && Math.abs(dy) < this.cell * 0.42) {
+      this.resetDrag();
+      return;
+    }
     const to: Pos =
       Math.abs(dx) > Math.abs(dy)
         ? { r: from.r, c: from.c + (dx > 0 ? 1 : -1) }
         : { r: from.r + (dy > 0 ? 1 : -1), c: from.c };
-    if (to.r < 0 || to.c < 0 || to.r >= this.run.board.rows || to.c >= this.run.board.cols) return;
+    if (to.r < 0 || to.c < 0 || to.r >= this.run.board.rows || to.c >= this.run.board.cols) {
+      this.resetDrag();
+      return;
+    }
     this.clearSelection();
+    this.resetDrag(false);
     void this.attemptSwap(from, to);
   }
 
@@ -751,6 +882,7 @@ export class GameScene extends Phaser.Scene {
             const first = g.cells[0];
             for (const c of g.cells) cols.add(c.pos.c);
             groups.push({
+              isClear: true,
               entries: g.cells.map((c) => ({
                 pos: c.pos,
                 fire: (ms: number) => this.clearSprite(c.pos, c.kind, g.cascade, ms),
@@ -776,16 +908,36 @@ export class GameScene extends Phaser.Scene {
           }
           i++;
         }
+        // Чистка самой спецфишки идёт прямо перед её specialFire: забираем её
+        // у фитиля — фишка должна дожить до собственного «заряда», иначе
+        // взрыв проигрывается на пустой клетке и непонятно, что рвануло.
+        const nxt = events[i];
+        if (nxt && nxt.t === "specialFire") {
+          const last = groups[groups.length - 1];
+          const en = last?.entries[0];
+          if (last?.isClear && last.entries.length === 1 && en && en.pos.r === nxt.pos.r && en.pos.c === nxt.pos.c) {
+            last.defer = true;
+          }
+        }
         // Виток начинается, только когда его колонки долетели: иначе волна
         // чисток срывает фишки с поля посреди полёта.
         let settle = 0;
         for (const c of cols) settle = Math.max(settle, this.waitCol(c));
         if (settle > 20) await this.delay(Math.min(420, settle));
+        // Волна после взрыва разбегается от эпицентра, а не по сетке:
+        // порядок «сверху вниз» прятал, откуда пошёл залп.
+        const blastPos = this.lastBlast;
+        this.lastBlast = null;
+        const dist = blastPos ? (p: Pos) => Math.abs(p.r - blastPos.r) + Math.abs(p.c - blastPos.c) : null;
         let t = 0;
         const starts: number[] = [];
         let rawLast = 0;
         for (const grp of groups) {
-          grp.entries.sort((a, b) => a.pos.r - b.pos.r || a.pos.c - b.pos.c);
+          grp.entries.sort(
+            dist
+              ? (a, b) => dist(a.pos) - dist(b.pos) || a.pos.r - b.pos.r || a.pos.c - b.pos.c
+              : (a, b) => a.pos.r - b.pos.r || a.pos.c - b.pos.c,
+          );
           starts.push(t);
           rawLast = t + (grp.entries.length - 1) * FUSE_STEP;
           t += Math.max(FUSE_GAP, grp.entries.length * FUSE_STEP);
@@ -794,7 +946,7 @@ export class GameScene extends Phaser.Scene {
         const scale = span > FUSE_CAP ? FUSE_CAP / span : 1;
         groups.forEach((grp, gi) => {
           const start = Math.round(starts[gi] * scale);
-          grp.entries.forEach((en, k) => en.fire(start + Math.round(k * FUSE_STEP * scale)));
+          if (!grp.defer) grp.entries.forEach((en, k) => en.fire(start + Math.round(k * FUSE_STEP * scale)));
           const [rx, ry] = this.centroid(grp.entries.map((en) => en.pos));
           // Совпадение у края поля утянуло бы счёт за рамку: всплывает внутри доски.
           const px = Math.min(this.originX + this.run.board.cols * this.cell - 34, Math.max(this.originX + 34, rx));
@@ -830,12 +982,23 @@ export class GameScene extends Phaser.Scene {
           this.wobble(e.a);
           await this.delay(140);
           break;
-        case "specialCreated":
+        case "specialCreated": {
           this.refreshCell(e.pos);
+          // Рождающаяся спецфишка выстреливает из точки матча: без пунча
+          // крафт теряется в общем исчезновении линии.
+          const sp = this.spriteAt(e.pos);
+          if (sp) {
+            const b = sp.displayWidth;
+            this.tweens.killTweensOf(sp);
+            sp.setDisplaySize(b * 0.5, b * 0.5);
+            this.tweens.add({ targets: sp, displayWidth: b * 1.25, displayHeight: b * 1.25, duration: 130, ease: "Sine.easeOut" });
+            this.tweens.add({ targets: sp, displayWidth: b, displayHeight: b, duration: 150, delay: 130, ease: "Back.easeOut" });
+          }
           sparkle(this, ...this.xy(e.pos), this.cell * 1.1);
           ring(this, ...this.xy(e.pos), 0xffe9a8, this.cell * 0.8);
           await this.beat(150 * FX_SLOW);
           break;
+        }
         case "specialFire":
           this.fireFx(e);
           await this.beat(200 * tempo * FX_SLOW);
@@ -1146,34 +1309,72 @@ export class GameScene extends Phaser.Scene {
     const [x, y] = this.xy(e.pos);
     const cols = this.run.board.cols;
     const rows = this.run.board.rows;
-    switch (e.special) {
-      case "rocketH":
-        sfx.play("rocket");
-        // Луч центруем по доске, а не по фишке: длина равна всему полю, и от
-        // края фишки он вылез бы за рамку в небо страницы.
-        beam(this, this.originX + (cols * this.cell) / 2, y, cols * this.cell, true);
-        break;
-      case "rocketV":
-        sfx.play("rocket");
-        beam(this, x, this.originY + (rows * this.cell) / 2, rows * this.cell, false);
-        break;
-      case "bomb":
-      case "super":
-        sfx.play("bomb");
-        blast(this, x, y, this.cell * (e.special === "super" ? 2.2 : 1.5), e.special === "super" ? 0xff5fa2 : 0xff7a3d);
-        break;
-      case "prism":
-      case "star":
-        sfx.play("prism");
-        flash(this, 0xffffff, 0.28);
-        ring(this, x, y, 0xffe9a8, this.cell * 2.6, 520);
-        sparks(this, x, y, 0xff5fa2, 14, this.cell * 1.6);
-        break;
+    const cell = this.cell;
+    // Следующий залп обязан разбегаться волной от этой точки.
+    this.lastBlast = e.pos;
+    const tone =
+      e.special === "bomb" ? 0xff7a3d
+      : e.special === "super" ? 0xff5fa2
+      : e.special === "prism" || e.special === "star" ? 0xffe9a8
+      : 0x7ad4ff;
+    // Спецфишку снимаем с карт сами: её чистку фитиль делегировал сюда,
+    // а во время «заряда» клетка на board уже пустая — сверка не вернёт.
+    const i = this.keyOf(e.pos);
+    const id = this.at.get(i);
+    const sprite = id === undefined ? undefined : this.tiles.get(id);
+    if (sprite && id !== undefined) {
+      this.tiles.delete(id);
+      this.at.delete(i);
+      this.dropGlow(id);
     }
-    for (const pos of e.affected) {
-      if (Math.random() > 0.45) continue;
-      sparkle(this, ...this.xy(pos), this.cell * 0.6);
-    }
+    const chargeMs = Math.round(120 * FX_SLOW);
+    if (sprite) charge(this, sprite, chargeMs);
+    const fire = (): void => {
+      if (sprite) specialVanish(this, sprite, tone, cell);
+      switch (e.special) {
+        case "rocketH":
+          sfx.play("rocket");
+          // Луч не статичная линия, а разгон от фишки к обоим краям: видно,
+          // откуда ракета полетела и какой ряд зацепила.
+          beamSweep(this, { x, y }, { x: this.originX, y }, cell * 0.55);
+          beamSweep(this, { x, y }, { x: this.originX + cols * cell, y }, cell * 0.55);
+          break;
+        case "rocketV":
+          sfx.play("rocket");
+          beamSweep(this, { x, y }, { x, y: this.originY }, cell * 0.55);
+          beamSweep(this, { x, y }, { x, y: this.originY + rows * cell }, cell * 0.55);
+          break;
+        case "bomb":
+          sfx.play("bomb");
+          blast(this, x, y, cell * 1.5, tone);
+          break;
+        case "super":
+          sfx.play("bomb");
+          beamSweep(this, { x, y }, { x: this.originX, y }, cell * 0.55, tone);
+          beamSweep(this, { x, y }, { x: this.originX + cols * cell, y }, cell * 0.55, tone);
+          beamSweep(this, { x, y }, { x, y: this.originY }, cell * 0.55, tone);
+          beamSweep(this, { x, y }, { x, y: this.originY + rows * cell }, cell * 0.55, tone);
+          ring(this, x, y, tone, cell * 1.8, 420);
+          break;
+        case "prism":
+        case "star":
+          sfx.play("prism");
+          flash(this, 0xffffff, 0.28);
+          ring(this, x, y, tone, cell * 2.6, 520);
+          sparks(this, x, y, 0xff5fa2, 14, cell * 1.6);
+          break;
+      }
+      // Искры над зоной поражения расходятся задержкой по расстоянию от
+      // эпицентра: зона на глазах нарастает, а не мигает целиком.
+      for (const p of e.affected) {
+        if (Math.random() > 0.55) continue;
+        const d = Math.abs(p.r - e.pos.r) + Math.abs(p.c - e.pos.c);
+        const [px, py] = this.xy(p);
+        this.time.delayedCall(Math.min(420, d * 26), () => sparkle(this, px, py, cell * 0.6));
+      }
+    };
+    if (sprite) this.time.delayedCall(chargeMs, fire);
+    else fire();
   }
 
   private blockerFx(e: Extract<GameEvent, { t: "blocker" }>, fx = 0): void {

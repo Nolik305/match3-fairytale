@@ -380,6 +380,51 @@ export function beam(scene: T, x: number, y: number, len: number, horizontal: bo
   });
 }
 
+/**
+ * Луч, растущий из точки выстрела к краю поля: у ракеты видно ствол и
+ * направление, у «просто вспыхнувшей полосы» направления нет.
+ */
+export function beamSweep(scene: T, from: { x: number; y: number }, to: { x: number; y: number }, thick: number, color = 0x7ad4ff): void {
+  const horizontal = from.y === to.y;
+  const len = horizontal ? Math.abs(to.x - from.x) : Math.abs(to.y - from.y);
+  const bar = scene.add.image(from.x, from.y, FX.dot).setTint(color).setBlendMode(Phaser.BlendModes.ADD);
+  const sx = horizontal ? Math.max(1, len / bar.width) : thick / bar.width;
+  const sy = horizontal ? thick / bar.height : Math.max(1, len / bar.height);
+  scene.tweens.add({ targets: bar, x: to.x, y: to.y, scaleX: sx, scaleY: sy, duration: 150, ease: "Quad.easeOut" });
+  scene.tweens.add({ targets: bar, alpha: 0, delay: 150, duration: 170, ease: "Sine.easeIn", onComplete: () => bar.destroy() });
+}
+
+/**
+ * Заряд спецфишки: перед взрывом она раздувается и белеет. Без этого момента
+ * фишка просто исчезает вместе с соседями, и игрок не видит, что взорвалась
+ * именно она.
+ */
+export function charge(scene: T, sprite: Phaser.GameObjects.Image, ms = 130): void {
+  scene.tweens.killTweensOf(sprite);
+  const base = sprite.displayWidth;
+  sprite.setTint(0xffffff);
+  scene.tweens.add({ targets: sprite, displayWidth: base * 1.45, displayHeight: base * 1.45, duration: ms, ease: "Back.easeIn" });
+}
+
+/** Смерть спецфишки: белая вспышка-звезда и цветные осколки из её центра. */
+export function specialVanish(scene: T, sprite: Phaser.GameObjects.Image, color: number, cell: number): void {
+  const x = sprite.x;
+  const y = sprite.y;
+  scene.tweens.add({
+    targets: sprite,
+    displayWidth: cell * 1.9,
+    displayHeight: cell * 1.9,
+    alpha: 0,
+    duration: 210,
+    ease: "Cubic.easeOut",
+    onComplete: () => sprite.destroy(),
+  });
+  const s = tinted(scene, FX.spark, x, y, 0xffffff, cell * 1.6);
+  s.setRotation(Math.random() * Math.PI);
+  scene.tweens.add({ targets: s, scale: s.scale * 1.6, alpha: 0, duration: 260, ease: "Quad.easeOut", onComplete: () => s.destroy() });
+  sparks(scene, x, y, color, 8, cell * 1.1);
+}
+
 export function sparkle(scene: T, x: number, y: number, size: number, color = 0xfff7e6): void {
   const s = tinted(scene, FX.spark, x, y, color, size);
   s.setRotation(Math.random() * Math.PI);
