@@ -9,14 +9,21 @@ import {
   ENERGY_MAX,
   ENERGY_MS,
   SEASON_DAYS,
+  STREAK_TIERS,
+  VIP_COST,
+  VIP_DAYS,
+  VIP_STIPEND,
   checkInToday,
   dayIndex,
   defaultMeta,
+  energyCap,
+  isVip,
   loadMeta,
   msToNextEnergy,
   normalize,
   reduce,
   seasonIdOf,
+  streakAwardFor,
   totalStars,
 } from "./save";
 import type { MetaState } from "./save";
@@ -372,5 +379,126 @@ describe("Coin Rush", () => {
     expect(s.coinRushBest).toBe(COIN_RUSH_CAP); // хуже рекорда — не затирает
     const neg = reduce(s, { t: "rushResult", coins: -50, gems: -1 }, T0);
     expect(neg.coins).toBe(s.coins); // отрицательная «награда» не штраф
+  });
+});
+
+describe("стрик побед", () => {
+  const win = (s: MetaState) =>
+    reduce(s, {
+      t: "win",
+      result: { levelId: 1, stars: 3, score: 100, cascade: 0 },
+      coins: 0,
+      gems: 0,
+      xp: 0,
+      eventPoints: 0,
+      eventId: "marathon:test",
+    }, T0);
+
+  it("вехи лестницы выдают короны ровно на своих ступенях", () => {
+    let s = defaultMeta(T0);
+    const start = s.coins;
+    for (let i = 1; i <= 3; i++) s = win(s);
+    expect(s.streak).toBe(3);
+    expect(s.streakBest).toBe(3);
+    expect(s.crowns).toBe(1);
+    expect(s.coins).toBe(start + STREAK_TIERS[0].coins);
+    expect(s.streakAward?.at).toBe(3);
+    // межвходовая победа награду не даёт и «вчерашнюю» плашку не держит
+    s = win(s);
+    expect(s.streak).toBe(4);
+    expect(s.crowns).toBe(1);
+    expect(s.streakAward).toBeNull();
+    // пятая — следующая ступень
+    s = win(s);
+    expect(s.crowns).toBe(2);
+    expect(s.gems).toBe(defaultMeta(T0).gems + 1);
+    expect(s.streakAward?.at).toBe(5);
+  });
+
+  it("выше лестницы верхняя ступень повторяется каждую дюжину", () => {
+    let s = defaultMeta(T0);
+    const top = STREAK_TIERS[STREAK_TIERS.length - 1];
+    for (let i = 0; i < 24; i++) s = win(s);
+    expect(s.streak).toBe(24);
+    expect(s.crowns).toBe(top.crowns * 2 + STREAK_TIERS[0].crowns + STREAK_TIERS[1].crowns + STREAK_TIERS[2].crowns);
+    expect(s.boosts.prePrism).toBe((defaultMeta(T0).boosts.prePrism ?? 0) + 2);
+    expect(s.streakAward?.at).toBe(12);
+  });
+
+  it("поражение гасит серию, рекорд остаётся", () => {
+    let s = defaultMeta(T0);
+    for (let i = 0; i < 3; i++) s = win(s);
+    expect(s.streakAward).not.toBeNull();
+    s = reduce(s, { t: "fail", levelId: 4, energy: true }, T0);
+    expect(s.streak).toBe(0);
+    expect(s.streakAward).toBeNull();
+    expect(s.streakBest).toBe(3);
+    expect(s.crowns).toBe(1); // выданное не отбирается
+    s = win(s);
+    expect(s.streak).toBe(1);
+  });
+
+  it("streakAwardFor: точные ступени и кратные дюжины", () => {
+    expect(streakAwardFor(2)).toBeNull();
+    expect(streakAwardFor(3)?.coins).toBe(200);
+    expect(streakAwardFor(13)).toBeNull();
+    expect(streakAwardFor(24)).not.toBeNull();
+    expect(streakAwardFor(25)).toBeNull();
+  });
+});
+
+describe("чертог", () => {
+  it("покупка только за короны, срок суммируется от конца, а не от нуля", () => {
+    let s = { ...defaultMeta(T0), crowns: VIP_COST };
+    const bought = reduce(s, { t: "buyVip" }, T0);
+    expect(bought.crowns).toBe(0);
+    expect(bought.vipUntil).toBe(T0 + VIP_DAYS * DAY_MS);
+    expect(isVip(bought, T0)).toBe(true);
+    expect(isVip(bought, bought.vipUntil ?? 0)).toBe(false); // на исходе — уже нет
+    // активный чертог продлевается от оставшегося срока
+    const extended = reduce({ ...bought, crowns: VIP_COST }, { t: "buyVip" }, T0 + DAY_MS);
+    expect(extended.vipUntil).toBe(T0 + 2 * VIP_DAYS * DAY_MS);
+    // просроченный — отсчёт от текущего момента
+    const revived = reduce({ ...bought, crowns: VIP_COST, vipUntil: T0 - DAY_MS }, { t: "buyVip" }, T0);
+    expect(revived.vipUntil).toBe(T0 + VIP_DAYS * DAY_MS);
+    // нехватка корон — отказ без списания
+    const poor = reduce({ ...s, crowns: VIP_COST - 1 }, { t: "buyVip" }, T0);
+    expect(poor.crowns).toBe(VIP_COST - 1);
+    expect(poor.vipUntil).toBeNull();
+  });
+
+  it("чертог поднимает потолок энергии до 7 сердец", () => {
+    const plain = defaultMeta(T0);
+    expect(energyCap(plain, T0)).toBe(ENERGY_MAX);
+    const vip = { ...plain, energy: 5, energyAt: T0, vipUntil: T0 + VIP_DAYS * DAY_MS };
+    expect(energyCap(vip, T0)).toBe(ENERGY_MAX + 2);
+    const full = normalize(vip, T0 + 4 * ENERGY_MS);
+    expect(full.energy).toBe(ENERGY_MAX + 2);
+    expect(msToNextEnergy(full, T0 + 4 * ENERGY_MS)).toBe(0);
+    // трата из полного резерва перезапускает отсчёт
+    const spent = reduce(vip, { t: "spendEnergy", levelId: 2 }, T0);
+    expect(spent.energy).toBe(4);
+    expect(spent.energyAt).toBe(T0);
+  });
+
+  it("жалованье платится только гостям чертога и только редьюсером", () => {
+    const day = checkInToday(T0);
+    const claim = (s: MetaState) => reduce(s, { t: "claimCheckIn", day, coins: 100, gems: 1, count: 1, cost: 0 }, T0);
+    const plain = claim(defaultMeta(T0));
+    expect(plain.coins).toBe(300 + 100);
+    expect(plain.gems).toBe(5 + 1);
+    const vip = claim({ ...defaultMeta(T0), vipUntil: T0 + VIP_DAYS * DAY_MS });
+    expect(vip.coins).toBe(300 + 100 + VIP_STIPEND.coins);
+    expect(vip.gems).toBe(5 + 1 + VIP_STIPEND.gems);
+    const expired = claim({ ...defaultMeta(T0), vipUntil: T0 - 1 });
+    expect(expired.coins).toBe(300 + 100);
+  });
+
+  it("старый сейв дозаполняется стриком и коронами", () => {
+    const state = normalize({ v: 1, coins: 10, level: 3, stars: {} }, T0);
+    expect(state.streak).toBe(0);
+    expect(state.crowns).toBe(0);
+    expect(state.vipUntil).toBeNull();
+    expect(state.streakAward).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { canBuy, ENERGY_REFILL_GEMS, AD_COINS, SHARE_COINS } from "../../meta/economy";
 import { dailyOffers, type Offer } from "../../meta/events";
+import { energyCap, isVip, STREAK_TIERS, VIP_COST, VIP_DAYS, VIP_STIPEND } from "../../meta/save";
 import { useMeta } from "../../meta/useMeta";
 import { showRewarded, haptic, share } from "../../platform/vk";
 import { Icon } from "../Sprite";
@@ -74,6 +75,41 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
         })}
       </div>
 
+      <div className="card mb-3 p-3">
+        <div className="mb-2 flex items-center gap-2">
+          <Icon kind="key" px={34} />
+          <div className="flex-1">
+            <h3 className="text-[15px] font-black">Чертог</h3>
+            <p className="text-[12px] opacity-70">
+              {isVip(state)
+                ? `Жалованье идёт до ${new Date(state.vipUntil ?? 0).toLocaleDateString("ru-RU")}.`
+                : "Короны не продаются — только сериями побед. Коллекция: " + STREAK_TIERS.map((t) => `×${t.at}`).join(", ") + "."}
+            </p>
+          </div>
+          <span className="chip">
+            <Icon kind="crown" px={20} /> {state.crowns}
+          </span>
+        </div>
+        <div className="mb-2 flex flex-wrap gap-1 text-[12px] font-black">
+          <span className="chip">
+            <Icon kind="energy" px={18} /> +2 ♥ к потолку
+          </span>
+          <span className="chip">
+            <Icon kind="pouch" px={18} /> жалованье: {VIP_STIPEND.coins} монет и {VIP_STIPEND.gems} ◆ в день
+          </span>
+        </div>
+        <button
+          className={`btn w-full ${isVip(state) ? "btn-mint" : "btn-gold"}`}
+          disabled={state.crowns < VIP_COST}
+          onClick={() => {
+            dispatch({ t: "buyVip" });
+            haptic("success");
+          }}
+        >
+          {isVip(state) ? "Продлить" : "Открыть"} · {VIP_COST} <Icon kind="crown" px={20} /> · {VIP_DAYS} дн.
+        </button>
+      </div>
+
       <div className="card p-3">
         <h3 className="mb-2 text-[15px] font-black">Бесплатно</h3>
         <div className="flex flex-wrap gap-2">
@@ -96,7 +132,7 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
           </button>
           <button
             className="btn btn-mint"
-            disabled={state.energy >= 5}
+            disabled={state.energy >= energyCap(state)}
             onClick={async () => {
               if (await showRewarded()) dispatch({ t: "adEnergy" });
             }}
@@ -105,7 +141,7 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
           </button>
           <button
             className="btn btn-ghost"
-            disabled={state.gems < ENERGY_REFILL_GEMS || state.energy >= 5}
+            disabled={state.gems < ENERGY_REFILL_GEMS || state.energy >= energyCap(state)}
             onClick={() => dispatch({ t: "topUpEnergy" })}
           >
             <Icon kind="energy" px={22} /> Все ♥ · {ENERGY_REFILL_GEMS} ◆

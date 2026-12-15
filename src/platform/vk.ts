@@ -103,6 +103,73 @@ export async function share(title: string, text: string, link = APP_LINK): Promi
 
 export type HapticStyle = "impact" | "success" | "warning" | "selection";
 
+export type VkMate = { id: number; name: string; photo: string };
+
+/**
+ * Текущий игрок: аватар и имя для строки «Вы». Вне VK, при отказе или таймауте —
+ * null, таблица тогда обойдётся локальным именем.
+ */
+export async function getSelf(): Promise<VkMate | null> {
+  if (!inVK || !bridge.supports("VKWebAppGetUserInfo")) return null;
+  try {
+    const u = await withTimeout(bridge.send("VKWebAppGetUserInfo", {}), 5000);
+    const last = u.last_name ? `${u.last_name[0]}.` : "";
+    return { id: u.id, name: `${u.first_name} ${last}`.trim(), photo: u.photo_200 ?? u.photo_100 ?? "" };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Настоящие друзья VK: метод поднимает окно разрешения «доступ к друзьям» —
+ * поэтому зовём только по нажатию, а не при открытии листа. Таймаут щедёрый:
+ * игрок мог задуматься над согласием. Вне VK, при отказе или ошибке — null,
+ * и вкладка «Друзья» честно исчезает, а не показывает пустышку.
+ * Очков друзей здесь нет и быть не может: VK не отдаёт чужие данные без сервера,
+ * их рисует нативная таблица (showLeaderBoard).
+ */
+export async function getFriends(): Promise<VkMate[] | null> {
+  if (!inVK || !bridge.supports("VKWebAppGetFriends")) return null;
+  try {
+    const res = await withTimeout(bridge.send("VKWebAppGetFriends", { multi: true }), 30_000);
+    return res.users.map((u) => ({ id: u.id, name: `${u.first_name} ${u.last_name ? u.last_name[0] + "." : ""}`.trim(), photo: u.photo_200 ?? "" }));
+  } catch {
+    return null;
+  }
+}
+
+/** Личное приглашение: VK открывает диалог с другом, игрок жмёт «отправить». */
+export async function inviteMate(id: number, text: string): Promise<boolean> {
+  if (!inVK || !bridge.supports("VKWebAppShowMessageBox")) return false;
+  try {
+    const r = await bridge.send("VKWebAppShowMessageBox", { peer_id: id, message: text });
+    return !!r.result;
+  } catch {
+    return false;
+  }
+}
+
+/** Общее приглашение: окно VK, вне контейнера — системный шаринг. */
+export async function inviteAll(): Promise<boolean> {
+  if (inVK && bridge.supports("VKWebAppShowInviteBox")) {
+    try {
+      const r = await bridge.send("VKWebAppShowInviteBox", {});
+      return !!r.success;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: "Сказочные кристаллы", text: "Соберём кристаллы вместе!", url: APP_LINK });
+      return true;
+    }
+  } catch {
+    /* пользователь отменил — это не ошибка */
+  }
+  return false;
+}
+
 /** Виброотклик: у WebView он есть, у десктопного браузера — молчаливый отказ. */
 export function haptic(style: HapticStyle = "impact"): void {
   const pattern = { impact: 12, success: [14, 40, 22], warning: [22, 30, 22], selection: 8 }[style];

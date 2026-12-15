@@ -1,6 +1,7 @@
 import type { BoosterKind, SpecialKind } from "../game/types";
-import { LEVELS } from "../game/levels";
+import { nextLevelId, progressionIndex } from "../game/levels";
 import { applyRunStats, dailyQuests, QUEST_CHEST, type QuestState, type RunStats } from "./quests";
+import { TEAM_STEPS, teamTotal, teamWeekId } from "./team";
 
 export const SAVE_KEY = "skaz-kristally:save:v1";
 export const ENERGY_MAX = 5;
@@ -22,6 +23,30 @@ export const RESCUE_MOVES = 5;
 export const COIN_RUSH_CAP = 400;
 export const COIN_RUSH_GEM_CAP = 3;
 export const COIN_RUSH_AD_MAX = 2;
+
+/**
+ * Лестница победного стрика: на какой победе серии и что выдаём. Короны (👑) —
+ * мета-валюта «Чертога»: их не купить за монеты, только серия побед. После
+ * верхней ступени лестница не гаснет: каждая следующая дюжина даёт верхний приз.
+ */
+export interface StreakAward {
+  at: number;
+  coins: number;
+  gems: number;
+  crowns: number;
+  booster?: string;
+}
+export const STREAK_TIERS: StreakAward[] = [
+  { at: 3, coins: 200, gems: 0, crowns: 1 },
+  { at: 5, coins: 300, gems: 1, crowns: 1 },
+  { at: 8, coins: 500, gems: 2, crowns: 2 },
+  { at: 12, coins: 800, gems: 3, crowns: 3, booster: "prePrism" },
+];
+
+/** «Чертог» — VIP за короны: потолок энергии +2♥ и жалованье при входе в день. */
+export const VIP_COST = 4;
+export const VIP_DAYS = 14;
+export const VIP_STIPEND = { coins: 150, gems: 1 };
 
 /** Витрина, стрик и ивент считаются по календарным суткам, а не по «24 часам назад». */
 export function dayIndex(now = Date.now()): number {
@@ -105,6 +130,23 @@ export interface MetaState {
   coinRushDay: number | null;
   /** Лучший урожай монет в Coin Rush — для плашки рекорда. */
   coinRushBest: number;
+  /** Победы подряд: поражение обнуляет, вехи лестницы выдают короны. */
+  streak: number;
+  streakBest: number;
+  /** Короны — валюта «Чертога», не покупается за монеты. */
+  crowns: number;
+  /** До какого момента куплен «Чертог»; null — не активен. */
+  vipUntil: number | null;
+  /** Награда последнего вехового стрика: экран победы показывает её один раз. */
+  streakAward: StreakAward | null;
+  /** Неделя дружины (id текущего недельного забега). */
+  teamWeek: string;
+  /** Очки, набранные за текущую неделю, — топливо командной лестницы. */
+  weekScore: number;
+  /** Какие ступени дружины уже забраны на этой неделе. */
+  teamClaimed: number[];
+  /** Сюжетные сцены, которые игрок уже видел. */
+  storySeen: string[];
   updatedAt: number;
 }
 
@@ -148,6 +190,15 @@ export function defaultMeta(now = Date.now()): MetaState {
     rescueLevel: null,
     coinRushDay: null,
     coinRushBest: 0,
+    streak: 0,
+    streakBest: 0,
+    crowns: 0,
+    vipUntil: null,
+    streakAward: null,
+    teamWeek: teamWeekId(now),
+    weekScore: 0,
+    teamClaimed: [],
+    storySeen: [],
     updatedAt: now,
   };
 }
@@ -169,6 +220,8 @@ export function normalize(raw: unknown, now = Date.now()): MetaState {
   state.promoSeen = Array.isArray(state.promoSeen) ? state.promoSeen : [];
   state.quests = Array.isArray(state.quests) ? state.quests : [];
   state.checkInDone = Array.isArray(state.checkInDone) ? state.checkInDone : [];
+  state.teamClaimed = Array.isArray(state.teamClaimed) ? state.teamClaimed : [];
+  state.storySeen = Array.isArray(state.storySeen) ? state.storySeen : [];
   // Сейвы до квестов и сезона: roll заполнит сегодняшние поля и обнулит
   // устаревшие колонки пропуска при первом же чтении.
   roll(state, now);
@@ -187,6 +240,13 @@ function roll(next: MetaState, now: number): void {
     next.checkInCycle = cycle;
     next.checkInDone = [];
   }
+  const week = teamWeekId(now);
+  if (next.teamWeek !== week) {
+    // Новая неделя дружины: очки недели и забранные ступени начинаются заново.
+    next.teamWeek = week;
+    next.weekScore = 0;
+    next.teamClaimed = [];
+  }
   const season = seasonIdOf(now);
   if (next.season !== season) {
     next.season = season;
@@ -196,16 +256,35 @@ function roll(next: MetaState, now: number): void {
   }
 }
 
+/** Чертог активен? Просроченный срок считается выключенным, даже если его не «сняли». */
+export function isVip(state: MetaState, now = Date.now()): boolean {
+  return state.vipUntil !== null && state.vipUntil > now;
+}
+
+/** Потолок энергии: у гостя Чертога на две сердца больше. */
+export function energyCap(state: MetaState, now = Date.now()): number {
+  return ENERGY_MAX + (isVip(state, now) ? 2 : 0);
+}
+
+/** Веха стрика: точное попадание в ступень, а выше лестницы — каждая следующая дюжина. */
+export function streakAwardFor(streak: number): StreakAward | null {
+  const tier = STREAK_TIERS.find((t) => t.at === streak);
+  if (tier) return tier;
+  const top = STREAK_TIERS[STREAK_TIERS.length - 1];
+  return streak > top.at && streak % top.at === 0 ? top : null;
+}
+
 export function recoverEnergy(state: MetaState, now = Date.now()): MetaState {
-  if (state.energy >= ENERGY_MAX) return { ...state, energyAt: now };
+  const cap = energyCap(state, now);
+  if (state.energy >= cap) return { ...state, energyAt: now };
   const gained = Math.floor((now - state.energyAt) / ENERGY_MS);
   if (gained <= 0) return state;
-  const energy = Math.min(ENERGY_MAX, state.energy + gained);
-  return { ...state, energy, energyAt: energy >= ENERGY_MAX ? now : state.energyAt + gained * ENERGY_MS };
+  const energy = Math.min(cap, state.energy + gained);
+  return { ...state, energy, energyAt: energy >= cap ? now : state.energyAt + gained * ENERGY_MS };
 }
 
 export function msToNextEnergy(state: MetaState, now = Date.now()): number {
-  if (state.energy >= ENERGY_MAX) return 0;
+  if (state.energy >= energyCap(state, now)) return 0;
   return Math.max(0, state.energyAt + ENERGY_MS - now);
 }
 
@@ -252,6 +331,10 @@ export type MetaAction =
   | { t: "claimCheckIn"; day: number; coins: number; gems: number; booster?: string; count: number; cost: number }
   | { t: "claimPass"; tier: number; coins: number; gems: number; booster?: string; premium?: boolean }
   | { t: "claimEvent"; step: number; coins: number; gems: number; booster?: string; eventId: string }
+  /** Ступень дружины: награду редьюсер берёт из своей таблицы, шаг — единственный вход. */
+  | { t: "claimTeam"; step: number }
+  /** Сюжетная сцена показана: повторный показ той же id — no-op. */
+  | { t: "seenStory"; id: string }
   | {
       t: "spinWheel";
       free: boolean;
@@ -269,6 +352,8 @@ export type MetaAction =
   | { t: "rushResult"; coins: number; gems: number }
   /** Забирает жетон защиты при старте попытки. */
   | { t: "consumeRescue" }
+  /** Чертог за короны: цена и срок известны только редьюсеру. */
+  | { t: "buyVip" }
   | { t: "tick" }
   | { t: "reset" };
 
@@ -302,7 +387,22 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       }
       next.wins += 1;
       next.totalScore += score;
+      next.weekScore += score;
       next.bestCascade = Math.max(next.bestCascade, cascade);
+      // Стрика лента считается здесь, а не в UI: выдать «серию из 12» постфактум
+      // нельзя — редьюсер сам смотрит на streak и начисляет веховые награды.
+      next.streak += 1;
+      next.streakBest = Math.max(next.streakBest, next.streak);
+      const award = streakAwardFor(next.streak);
+      if (award) {
+        next.streakAward = award;
+        next.coins += award.coins;
+        next.gems += award.gems;
+        next.crowns += award.crowns;
+        if (award.booster) next.boosts = { ...next.boosts, [award.booster]: (next.boosts[award.booster] ?? 0) + 1 };
+      } else {
+        next.streakAward = null;
+      }
       // Победа затыкает серию поражений и забирает незадействованную защиту.
       if (action.result.levelId === next.failLevel) {
         next.failLevel = null;
@@ -312,12 +412,22 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       // Ивент-уровень (id >= EVENT_LEVEL_MIN) не двигает кампанию: иначе одна
       // победа на ежедневном уровне открыла бы весь терем.
       if (isEvent) next.eventLevelDay = dayIndex(now);
-      else next.level = Math.max(next.level, Math.min(LEVELS.length, levelId + 1));
+      else {
+        // Фронтир двигается по тропе PROGRESSION, а не по id: вставные уровни
+        // идут внутри главы, и «id+1» то прыгал бы в следующую главу, то застревал.
+        const nx = nextLevelId(levelId);
+        if (nx !== null && progressionIndex(nx) > progressionIndex(next.level)) next.level = nx;
+      }
       return next;
     }
-    case "spendEnergy":
-      return { ...next, energy: Math.max(0, next.energy - 1), energyAt: next.energy >= ENERGY_MAX ? now : next.energyAt };
+    case "spendEnergy": {
+      const cap = energyCap(next, now);
+      return { ...next, energy: Math.max(0, next.energy - 1), energyAt: next.energy >= cap ? now : next.energyAt };
+    }
     case "fail": {
+      // Любое поражение гасит победную серию — иначе лестница была бы «однажды и навсегда».
+      next.streak = 0;
+      next.streakAward = null;
       // Считаем только серию на одном уровне: поражение на другом начинает заново.
       if (action.levelId !== next.failLevel) {
         next.failLevel = action.levelId;
@@ -400,6 +510,11 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.passXp += 40;
       if (action.booster)
         next.boosts = { ...next.boosts, [action.booster]: (next.boosts[action.booster] ?? 0) + action.count };
+      // Жалованье Чертога: редьюсер сам смотрит на срок подписки, день и факт входа.
+      if (isVip(next, now)) {
+        next.coins += VIP_STIPEND.coins;
+        next.gems += VIP_STIPEND.gems;
+      }
       return next;
     }
     case "claimPass": {
@@ -419,6 +534,18 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       if (action.booster) next.boosts = { ...next.boosts, [action.booster]: (next.boosts[action.booster] ?? 0) + 1 };
       return next;
     }
+    case "claimTeam": {
+      const step = TEAM_STEPS[action.step];
+      if (!step || next.teamClaimed.includes(action.step)) return state;
+      // Прогресс — общее очко недели (моё + соседи), и считает его редьюсер,
+      // а не экран: нарисовать себе «40 000» в UI нельзя.
+      if (teamTotal(next.weekScore, next.teamWeek, now) < step.at) return state;
+      next.teamClaimed = [...next.teamClaimed, action.step];
+      next.coins += step.coins;
+      next.gems += step.gems;
+      if (step.booster) next.boosts = { ...next.boosts, [step.booster]: (next.boosts[step.booster] ?? 0) + 1 };
+      return next;
+    }
     case "spinWheel": {
       const today = dayIndex(now);
       if (action.free) {
@@ -435,7 +562,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       if (action.prize.booster)
         next.boosts = { ...next.boosts, [action.prize.booster]: (next.boosts[action.prize.booster] ?? 0) + 1 };
       if (action.prize.energy) {
-        next.energy = ENERGY_MAX;
+        next.energy = energyCap(next, now);
         next.energyAt = now;
       }
       return next;
@@ -446,13 +573,24 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       return { ...next, gems: next.gems + 1, coins: next.coins + action.coins };
     case "seenPromo":
       return next.promoSeen.includes(action.id) ? state : { ...next, promoSeen: [...next.promoSeen, action.id] };
+    case "seenStory":
+      return next.storySeen.includes(action.id) ? state : { ...next, storySeen: [...next.storySeen, action.id] };
     case "settings":
       return { ...next, ...action.patch };
     case "topUpEnergy":
-      return { ...next, energy: ENERGY_MAX, energyAt: now };
+      return { ...next, energy: energyCap(next, now), energyAt: now };
     case "adEnergy": {
-      next.energy = Math.min(ENERGY_MAX, next.energy + 2);
-      if (next.energy >= ENERGY_MAX) next.energyAt = now;
+      const cap = energyCap(next, now);
+      next.energy = Math.min(cap, next.energy + 2);
+      if (next.energy >= cap) next.energyAt = now;
+      return next;
+    }
+    case "buyVip": {
+      // Покупка только за короны; просроченный Чертог не «продлевается» от нуля
+      // задним числом — отсчёт от текущего момента, активный — от конца срока.
+      if (next.crowns < VIP_COST) return state;
+      next.crowns -= VIP_COST;
+      next.vipUntil = Math.max(now, next.vipUntil ?? 0) + VIP_DAYS * DAY_MS;
       return next;
     }
     case "consumeRescue":

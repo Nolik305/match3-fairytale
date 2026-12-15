@@ -105,12 +105,17 @@ console.log("выигрыш:", await shot("3-prize"));
 await evalJs(`document.querySelector('[aria-label="Закрыть"], .sheet-close')?.click()`);
 await sleep(300);
 
-// Лидеры вне VK: окно не откроется — обязана появиться подсказке.
+// Лидеры вне VK: открывается «Зал славы», нативная таблица — только подсказка.
 await click("Лидеры");
 await sleep(500);
-console.log("подсказка:", await evalJs(`document.body.textContent.includes('Лидерборд доступен')`));
-console.log("лидеры:", await shot("4-leaders"));
-await sleep(4000);
+console.log("зал славы:", await evalJs(`document.body.textContent.includes('Герои недели')`));
+console.log("таблица:", await shot("4-leaders"));
+await click("Таблица VK");
+await click("Открыть таблицу VK");
+await sleep(600);
+console.log("подсказка:", await evalJs(`document.body.textContent.includes('Таблица открывается только внутри VK')`));
+await evalJs(`document.querySelector('[aria-label="Закрыть"], .sheet-close')?.click()`);
+await sleep(300);
 
 // Терем дня: запускаем ивент-уровень и входим в игру.
 await click("Терем дня");

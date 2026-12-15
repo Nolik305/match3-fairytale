@@ -4,7 +4,7 @@ import { createBoard, findMatches, hasPossibleMove, isSolid, isSwappable, at } f
 import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
 import { mulberry32 } from "./rng";
 import type { RunInput } from "./resume";
-import { LEVELS } from "./levels";
+import { LEVELS, PROGRESSION, nextLevelId, progressionIndex } from "./levels";
 import type { Board, LevelDef, Pos, RunState, SpecialKind, TileKind } from "./types";
 
 const LETTER: Record<string, TileKind> = {
@@ -679,8 +679,8 @@ describe("цели и исход", () => {
 });
 
 describe("кампейн", () => {
-  it("40 уровней собираются без готовых линий и с ходом", () => {
-    expect(LEVELS).toHaveLength(40);
+  it("75 уровней собираются без готовых линий и с ходом", () => {
+    expect(LEVELS).toHaveLength(75);
     for (const level of LEVELS) {
       const run = createRun(level, { seed: level.id * 7919 });
       expect(run.board.cells).toHaveLength(level.rows * level.cols);
@@ -822,6 +822,17 @@ describe("кампейн", () => {
         }
       }
     }
+  });
+
+  it("тропа идёт по главам, а не по id: финал главы открывает следующую", () => {
+    // Вставные уровни 41–75 идут внутри своей главы после исторических 1–40.
+    // Значит, после 8-го уровня сада (id 8) следующий — id 41, а не 9.
+    expect(PROGRESSION.slice(0, 15).map((l) => l.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 41, 42, 43, 44, 45, 46, 47]);
+    expect(nextLevelId(8)).toBe(41);
+    expect(nextLevelId(47)).toBe(9); // конец главы 1 → начало главы 2
+    expect(nextLevelId(75)).toBeNull(); // последний уровень кампании
+    // Позиции строго растут вдоль тропы независимо от id.
+    expect(PROGRESSION.map((l) => progressionIndex(l.id))).toEqual(PROGRESSION.map((_, i) => i));
   });
 });
 

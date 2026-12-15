@@ -1,8 +1,152 @@
 {
   "frames": {
-    "ic_coin": {
+    "ic_firebird": {
       "frame": {
         "x": 2,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_koschei": {
+      "frame": {
+        "x": 132,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_princess": {
+      "frame": {
+        "x": 262,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_yaga": {
+      "frame": {
+        "x": 392,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_dragon": {
+      "frame": {
+        "x": 522,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_cat": {
+      "frame": {
+        "x": 652,
+        "y": 2,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_coin": {
+      "frame": {
+        "x": 782,
         "y": 2,
         "w": 112,
         "h": 112
@@ -26,7 +170,7 @@
     },
     "ic_star": {
       "frame": {
-        "x": 116,
+        "x": 896,
         "y": 2,
         "w": 112,
         "h": 112
@@ -50,8 +194,8 @@
     },
     "ic_heart": {
       "frame": {
-        "x": 230,
-        "y": 2,
+        "x": 2,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -74,8 +218,8 @@
     },
     "ic_gem": {
       "frame": {
-        "x": 344,
-        "y": 2,
+        "x": 116,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -98,8 +242,8 @@
     },
     "ic_hammer": {
       "frame": {
-        "x": 458,
-        "y": 2,
+        "x": 230,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -122,8 +266,8 @@
     },
     "ic_swap": {
       "frame": {
-        "x": 572,
-        "y": 2,
+        "x": 344,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -146,8 +290,8 @@
     },
     "ic_shuffle": {
       "frame": {
-        "x": 686,
-        "y": 2,
+        "x": 458,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -170,8 +314,8 @@
     },
     "ic_moves": {
       "frame": {
-        "x": 800,
-        "y": 2,
+        "x": 572,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -194,8 +338,8 @@
     },
     "ic_gift": {
       "frame": {
-        "x": 2,
-        "y": 116,
+        "x": 686,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -218,8 +362,8 @@
     },
     "ic_trophy": {
       "frame": {
-        "x": 116,
-        "y": 116,
+        "x": 800,
+        "y": 132,
         "w": 112,
         "h": 112
       },
@@ -242,8 +386,8 @@
     },
     "ic_chest": {
       "frame": {
-        "x": 230,
-        "y": 116,
+        "x": 2,
+        "y": 246,
         "w": 112,
         "h": 112
       },
@@ -266,8 +410,8 @@
     },
     "ic_bolt": {
       "frame": {
-        "x": 344,
-        "y": 116,
+        "x": 116,
+        "y": 246,
         "w": 112,
         "h": 112
       },
@@ -290,8 +434,8 @@
     },
     "ic_wheel": {
       "frame": {
-        "x": 458,
-        "y": 116,
+        "x": 230,
+        "y": 246,
         "w": 112,
         "h": 112
       },
@@ -314,8 +458,8 @@
     },
     "ic_settings": {
       "frame": {
-        "x": 572,
-        "y": 116,
+        "x": 344,
+        "y": 246,
         "w": 112,
         "h": 112
       },
@@ -338,8 +482,8 @@
     },
     "ic_leaders": {
       "frame": {
-        "x": 686,
-        "y": 116,
+        "x": 458,
+        "y": 246,
         "w": 112,
         "h": 112
       },
@@ -362,8 +506,8 @@
     },
     "ic_lock": {
       "frame": {
-        "x": 800,
-        "y": 116,
+        "x": 572,
+        "y": 246,
         "w": 112,
         "h": 112
       },
@@ -386,8 +530,152 @@
     },
     "ic_terem": {
       "frame": {
+        "x": 686,
+        "y": 246,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 112,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 112
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_crown": {
+      "frame": {
+        "x": 800,
+        "y": 246,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 112,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 112
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_flame": {
+      "frame": {
         "x": 2,
-        "y": 230,
+        "y": 360,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 112,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 112
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_shield": {
+      "frame": {
+        "x": 116,
+        "y": 360,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 112,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 112
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_key": {
+      "frame": {
+        "x": 230,
+        "y": 360,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 112,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 112
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_pouch": {
+      "frame": {
+        "x": 344,
+        "y": 360,
+        "w": 112,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 112,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 112
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "ic_medal": {
+      "frame": {
+        "x": 458,
+        "y": 360,
         "w": 112,
         "h": 112
       },
@@ -413,7 +701,7 @@
     "image": "icons.png",
     "size": {
       "w": 1024,
-      "h": 344
+      "h": 474
     },
     "scale": "1"
   }

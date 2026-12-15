@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMeta } from "../meta/useMeta";
-import { ENERGY_MAX, msToNextEnergy } from "../meta/save";
+import { energyCap, isVip, msToNextEnergy } from "../meta/save";
 import { Icon } from "./Sprite";
 
 function mmss(ms: number): string {
@@ -29,20 +29,22 @@ function Chip({ kind, value, onClick, hint }: { kind: string; value: string; onC
 export function TopBar({ onAddCoins, onAddEnergy, className = "" }: { onAddCoins?: () => void; onAddEnergy?: () => void; className?: string }) {
   const { state } = useMeta();
   const [, tick] = useState(0);
+  const cap = energyCap(state);
   useEffect(() => {
-    if (state.energy >= ENERGY_MAX) return;
+    if (state.energy >= cap) return;
     const at = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(at);
-  }, [state.energy]);
+  }, [state.energy, cap]);
 
   const left = msToNextEnergy(state);
   return (
     <div className={`flex items-center gap-2 ${className}`}>
       <Chip kind="coin" value={state.coins.toLocaleString("ru-RU")} onClick={onAddCoins} hint="Монеты" />
       <Chip kind="gem" value={String(state.gems)} onClick={onAddCoins} hint="Кристаллы" />
+      {(state.crowns > 0 || isVip(state)) && <Chip kind="crown" value={String(state.crowns)} hint="Короны — валюта Чертога" />}
       <Chip
         kind="energy"
-        value={state.energy >= ENERGY_MAX ? `${ENERGY_MAX}` : `${state.energy} · ${mmss(left)}`}
+        value={state.energy >= cap ? `${cap}` : `${state.energy} · ${mmss(left)}`}
         onClick={onAddEnergy}
         hint="Энергия"
       />

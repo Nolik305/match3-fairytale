@@ -123,8 +123,10 @@ function make(id: number, chapter: number, name: string, shape: Shape): LevelDef
 }
 
 /**
- * 40 уровней. Механики открываются по главам: лёд → замки → ящики → цепи и камень
- * → слизь → ингредиенты. Каждые 8 уровней — финал главы с плотным полем.
+ * 75 уровней, по 15 на главу. Механики открываются по главам: лёд → замки → ящики
+ * → цепи и камень → слизь → ингредиенты. Финал главы — пятнадцатый уровень.
+ * Id 1–40 исторические (на них написаны сейвы), вставные 41–75 идут внутри своей
+ * главы после восьмого: порядок прохождения задаёт PROGRESSION, а не id.
  */
 export const LEVELS: LevelDef[] = [
   // ── Глава 1. Заколдованный сад ────────────────────────────────────────────
@@ -385,12 +387,308 @@ export const LEVELS: LevelDef[] = [
     slime: { perMove: 2 },
     hint: "Финал главы: три цели сразу. Комбинуй призму с бомбой.",
   }),
+
+  // ── Вставные уровни 41–75: продолжение глав (id не пересекаются со старыми) ──
+  // Глава 1, позиции 9–15
+  make(41, 1, "Белый мох", {
+    rows: 8, cols: 8, moves: 26, kinds: GARDEN,
+    objectives: [{ type: "blocker", kind: "ice", count: 20 }, { type: "collect", kind: "apple", count: 24 }],
+    blockers: [blocker("ice", bands(8, 8, [2, 5, 7]), 1)],
+  }),
+  make(42, 1, "Розовый лабиринт", {
+    rows: 9, cols: 9, moves: 27, kinds: GARDEN,
+    objectives: [{ type: "collect", kind: "rose", count: 40 }, { type: "blocker", kind: "lock", count: 8 }],
+    blockers: [blocker("lock", [[1, 3], [3, 3], [5, 5], [7, 5], [3, 7], [5, 1], [1, 7], [7, 1]])],
+  }),
+  make(43, 1, "Ледяной ручей", {
+    rows: 9, cols: 9, moves: 28, kinds: GARDEN,
+    objectives: [{ type: "blocker", kind: "ice", count: 18 }, { type: "collect", kind: "potion", count: 26 }],
+    blockers: [blocker("ice", columns(9, 9, [0, 8]), 2)],
+    hint: "Двухслойный лёд трескается не с первого удара.",
+  }),
+  make(44, 1, "Яблочный град", {
+    rows: 9, cols: 9, moves: 28, kinds: GARDEN,
+    objectives: [{ type: "collect", kind: "apple", count: 52 }, { type: "score", target: 40000 }],
+    blockers: [blocker("ice", rect(3, 3, 5, 5), 1)],
+  }),
+  make(45, 1, "Ключи от оранжереи", {
+    rows: 9, cols: 9, moves: 30, kinds: GARDEN,
+    objectives: [{ type: "collect", kind: "key", count: 38 }, { type: "blocker", kind: "lock", count: 12 }],
+    blockers: [blocker("lock", every(checker(9, 9, 0), 2)), blocker("ice", bands(9, 9, [4]), 1)],
+  }),
+  make(46, 1, "Живая изгородь", {
+    rows: 10, cols: 9, moves: 30, kinds: GARDEN,
+    objectives: [{ type: "collect", kind: "mirror", count: 30 }, { type: "blocker", kind: "ice", count: 16 }],
+    blockers: [blocker("ice", diamondRing(10, 9, 3), 1)],
+  }),
+  make(47, 1, "Страж сада", {
+    rows: 10, cols: 10, moves: 34, kinds: GARDEN,
+    objectives: [
+      { type: "collect", kind: "apple", count: 46 },
+      { type: "collect", kind: "rose", count: 46 },
+      { type: "blocker", kind: "lock", count: 10 },
+    ],
+    blockers: [
+      blocker("lock", frame(10, 10).filter((_, i) => i % 3 === 0)),
+      blocker("ice", bands(10, 10, [3, 6]), 1),
+    ],
+    hint: "Финал сада: три цели. Ракеты чистят ряд, бомбы — площадь.",
+  }),
+
+  // Глава 2, позиции 9–15
+  make(48, 2, "Винтовая лестница", {
+    rows: 10, cols: 7, moves: 28, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "crate", count: 14 }],
+    blockers: [blocker("crate", columns(7, 10, [1, 3, 5]).filter((_, i) => i % 3 !== 2), 2)],
+  }),
+  make(49, 2, "Зазеркалье", {
+    rows: 9, cols: 9, moves: 28, kinds: TOWER,
+    objectives: [{ type: "collect", kind: "mirror", count: 40 }, { type: "blocker", kind: "bubble", count: 9 }],
+    blockers: [blocker("bubble", [[2, 2], [2, 6], [6, 2], [6, 6], [3, 4], [5, 4], [4, 3], [4, 5], [2, 4]])],
+  }),
+  make(50, 2, "Тронный переворот", {
+    rows: 9, cols: 9, moves: 30, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "lock", count: 18 }, { type: "blocker", kind: "crate", count: 7 }],
+    blockers: [
+      blocker("lock", every(checker(9, 9, 1), 2)),
+      blocker("crate", rect(3, 3, 5, 5), 2),
+    ],
+  }),
+  make(51, 2, "Бальный зал", {
+    rows: 10, cols: 10, moves: 30, kinds: TOWER,
+    objectives: [{ type: "score", target: 46000 }],
+    blockers: [blocker("bubble", diamondRing(10, 10, 3), 1)],
+    hint: "Пузыри лопаются каскадом: один разбил — соседние сыплются.",
+  }),
+  make(52, 2, "Сундуки в башне", {
+    rows: 10, cols: 9, moves: 32, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "crate", count: 16 }, { type: "collect", kind: "crown", count: 30 }],
+    blockers: [blocker("crate", checker(10, 9, 0).slice(0, 26), 2)],
+  }),
+  make(53, 2, "Паутина на окнах", {
+    rows: 11, cols: 8, moves: 32, kinds: TOWER,
+    objectives: [{ type: "blocker", kind: "bubble", count: 10 }, { type: "blocker", kind: "lock", count: 4 }],
+    blockers: [
+      blocker("bubble", columns(8, 11, [0, 7]).filter((_, i) => i % 2 === 0), 1),
+      blocker("lock", [[5, 2], [5, 5], [3, 3], [3, 4]]),
+    ],
+  }),
+  make(54, 2, "Королева башни", {
+    rows: 10, cols: 10, moves: 36, kinds: TOWER,
+    objectives: [
+      { type: "collect", kind: "mirror", count: 44 },
+      { type: "collect", kind: "crown", count: 44 },
+      { type: "blocker", kind: "crate", count: 12 },
+    ],
+    blockers: [blocker("crate", rect(1, 1, 3, 3).concat(rect(6, 6, 8, 8)), 2)],
+    hint: "Финал башни: призму держи на два цвета сразу.",
+  }),
+
+  // Глава 3, позиции 9–15
+  make(55, 3, "Дровяной завал", {
+    rows: 10, cols: 9, moves: 30, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "crate", count: 12 }, { type: "blocker", kind: "chains", count: 2 }],
+    blockers: [
+      blocker("crate", rect(2, 2, 4, 6), 2),
+      blocker("chains", band(9, 7), 1),
+    ],
+  }),
+  make(56, 3, "Каменный поток", {
+    rows: 9, cols: 9, moves: 30, kinds: FOREST,
+    objectives: [{ type: "collect", kind: "key", count: 28 }],
+    blockers: [blocker("stone", [[1, 2], [2, 2], [3, 2], [5, 6], [6, 6], [7, 6], [4, 4]])],
+    hint: "Камень вечен: обходи его каскадами, не пытайся разбить.",
+  }),
+  make(57, 3, "Смоляной разлив", {
+    rows: 10, cols: 10, moves: 32, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "slime", count: 16 }],
+    blockers: [blocker("slime", [[2, 2], [2, 7], [7, 2], [7, 7]], 1)],
+    slime: { perMove: 2 },
+  }),
+  make(58, 3, "Медвежья тропа", {
+    rows: 11, cols: 7, moves: 30, kinds: FOREST,
+    objectives: [{ type: "collect", kind: "wand", count: 28 }, { type: "blocker", kind: "chains", count: 3 }],
+    blockers: [blocker("chains", [[3, 3], [6, 3], [9, 3]], 1)],
+  }),
+  make(59, 3, "Рубка", {
+    rows: 10, cols: 10, moves: 34, kinds: FOREST,
+    objectives: [{ type: "blocker", kind: "crate", count: 16 }, { type: "blocker", kind: "chains", count: 3 }],
+    blockers: [
+      blocker("crate", checker(10, 10, 0).slice(0, 28), 2),
+      blocker("chains", columns(10, 10, [4, 5]).filter((_, i) => i % 3 === 0), 1),
+    ],
+  }),
+  make(60, 3, "Чаща", {
+    rows: 10, cols: 9, moves: 34, kinds: FOREST,
+    objectives: [
+      { type: "blocker", kind: "slime", count: 12 },
+      { type: "collect", kind: "potion", count: 30 },
+    ],
+    blockers: [blocker("slime", diamond(10, 9, 2), 1), blocker("stone", [[0, 0], [0, 8], [9, 0], [9, 8]])],
+    slime: { perMove: 2 },
+  }),
+  make(61, 3, "Лесной великан", {
+    rows: 11, cols: 11, moves: 38, kinds: FOREST,
+    objectives: [
+      { type: "blocker", kind: "chains", count: 4 },
+      { type: "blocker", kind: "crate", count: 14 },
+      { type: "collect", kind: "key", count: 30 },
+    ],
+    blockers: [
+      blocker("chains", rect(5, 4, 5, 6).concat([[9, 5]]), 1),
+      blocker("crate", frame(11, 11).filter((_, i) => i % 2 === 0), 2),
+    ],
+    hint: "Финал леса: цепи рвутся только взрывом, цели считаются вместе.",
+  }),
+
+  // Глава 4, позиции 9–15
+  make(62, 4, "Грибная пора", {
+    rows: 10, cols: 8, moves: 30, kinds: CAVE,
+    objectives: [{ type: "blocker", kind: "slime", count: 18 }],
+    blockers: [blocker("slime", [[1, 1], [1, 6], [8, 1], [8, 6], [4, 3], [5, 4]], 1)],
+    slime: { perMove: 2 },
+  }),
+  make(63, 4, "Кристальный обвал", {
+    rows: 9, cols: 9, moves: 30, kinds: CAVE,
+    objectives: [{ type: "collect", kind: "mirror", count: 36 }, { type: "blocker", kind: "crate", count: 8 }],
+    blockers: [blocker("crate", diamond(9, 9, 2), 2)],
+  }),
+  make(64, 4, "Ущелье", {
+    rows: 12, cols: 6, moves: 32, kinds: CAVE,
+    objectives: [{ type: "collect", kind: "key", count: 30 }],
+    blockers: [blocker("stone", columns(6, 12, [0, 5]).filter((_, i) => i % 4 !== 3), 1)],
+  }),
+  make(65, 4, "Котловина", {
+    rows: 10, cols: 10, moves: 34, kinds: CAVE,
+    objectives: [{ type: "blocker", kind: "ice", count: 26 }, { type: "blocker", kind: "slime", count: 8 }],
+    blockers: [
+      blocker("ice", bands(10, 10, [1, 4, 7]), 2),
+      blocker("slime", [[0, 0], [0, 9], [9, 0], [9, 9]], 1),
+    ],
+    slime: { perMove: 1 },
+  }),
+  make(66, 4, "Золотая жила", {
+    rows: 10, cols: 10, moves: 32, kinds: CAVE,
+    objectives: [{ type: "score", target: 50000 }, { type: "blocker", kind: "crate", count: 12 }],
+    blockers: [blocker("crate", columns(10, 10, [2, 7]), 2)],
+    hint: "Каскады множат счёт: не гаси поле, жди цепочку.",
+  }),
+  make(67, 4, "Логово ящера", {
+    rows: 11, cols: 9, moves: 36, kinds: CAVE,
+    objectives: [{ type: "blocker", kind: "slime", count: 24 }, { type: "blocker", kind: "lock", count: 8 }],
+    blockers: [
+      blocker("slime", rect(3, 2, 7, 6).filter((_, i) => i % 3 !== 2), 1),
+      blocker("lock", [[1, 1], [1, 7], [9, 1], [9, 7], [5, 1], [5, 7], [1, 4], [9, 4]]),
+    ],
+    slime: { perMove: 3 },
+  }),
+  make(68, 4, "Сердце пещеры", {
+    rows: 11, cols: 11, moves: 40, kinds: CAVE,
+    objectives: [
+      { type: "collect", kind: "apple", count: 50 },
+      { type: "blocker", kind: "slime", count: 20 },
+      { type: "blocker", kind: "chains", count: 2 },
+    ],
+    blockers: [
+      blocker("slime", diamond(11, 11, 2), 1),
+      blocker("chains", [[0, 5], [10, 5]], 1),
+      blocker("stone", [[5, 0], [5, 10]]),
+    ],
+    slime: { perMove: 2 },
+    hint: "Финал пещеры: слизь отступает только из центра — бей призмой.",
+  }),
+
+  // Глава 5, позиции 9–15
+  make(69, 5, "Тёмный ход", {
+    rows: 10, cols: 9, moves: 32, kinds: CASTLE,
+    objectives: [{ type: "ingredient", count: 1 }, { type: "blocker", kind: "lock", count: 10 }],
+    ingredientCells: [[0, 4]],
+    blockers: [blocker("lock", [[4, 2], [4, 6], [6, 1], [6, 3], [6, 5], [6, 7], [8, 4], [2, 4], [2, 2], [2, 6]])],
+    hint: "Светящуюся фишку вниз ведут чистые шахты: замки по бокам не мешают.",
+  }),
+  make(70, 5, "Колодец теней", {
+    rows: 10, cols: 10, moves: 36, kinds: CASTLE,
+    objectives: [{ type: "ingredient", count: 1 }, { type: "blocker", kind: "ice", count: 10 }],
+    ingredientCells: [[0, 4]],
+    blockers: [blocker("ice", columns(10, 10, [0, 9]).filter((_, i) => i % 2 !== 1), 2)],
+    hint: "Шахта посередине свободна: чисти боковой лёд и веди фишку вниз.",
+  }),
+  make(71, 5, "Горгульи", {
+    rows: 11, cols: 9, moves: 34, kinds: CASTLE,
+    objectives: [{ type: "blocker", kind: "crate", count: 16 }, { type: "collect", kind: "crown", count: 30 }],
+    blockers: [
+      blocker("crate", [[1, 1], [1, 7], [3, 3], [3, 5], [5, 1], [5, 7], [7, 3], [7, 5], [9, 1], [9, 7], [2, 4], [4, 2], [4, 6], [6, 4], [8, 2], [8, 6]], 2),
+      blocker("stone", [[0, 0], [0, 8], [10, 0], [10, 8]]),
+    ],
+  }),
+  make(72, 5, "Пиршество теней", {
+    rows: 10, cols: 10, moves: 36, kinds: CASTLE,
+    objectives: [{ type: "blocker", kind: "slime", count: 26 }, { type: "score", target: 30000 }],
+    blockers: [blocker("slime", checker(10, 10, 0).slice(0, 20), 1)],
+    slime: { perMove: 3 },
+  }),
+  make(73, 5, "Две шахты", {
+    rows: 11, cols: 10, moves: 40, kinds: CASTLE,
+    objectives: [{ type: "ingredient", count: 2 }, { type: "blocker", kind: "bubble", count: 10 }],
+    ingredientCells: [[0, 2], [0, 7]],
+    // Пузыри кладём в колонки 0,1,4,5,8,9 — шахты 2 и 7 остаются чистыми,
+    // иначе ингредиент не пролетит и бот уровень не берёт.
+    blockers: [blocker("bubble", [[2, 0], [2, 1], [2, 4], [2, 5], [2, 8], [2, 9], [4, 0], [4, 5], [4, 8], [6, 1], [6, 4], [6, 9]], 1)],
+    hint: "Два ингредиента — две шахты: не давай пузырям закрыть выход.",
+  }),
+  make(74, 5, "Последний рубеж", {
+    rows: 12, cols: 10, moves: 40, kinds: CASTLE,
+    objectives: [
+      { type: "collect", kind: "mirror", count: 42 },
+      { type: "blocker", kind: "chains", count: 4 },
+      { type: "blocker", kind: "ice", count: 12 },
+    ],
+    blockers: [
+      blocker("chains", [[3, 2], [3, 7], [8, 2], [8, 7]], 1),
+      blocker("ice", columns(10, 12, [0, 9]).filter((_, i) => i % 3 !== 2), 2),
+    ],
+  }),
+  make(75, 5, "Кощей", {
+    rows: 12, cols: 11, moves: 44, kinds: CASTLE,
+    objectives: [
+      { type: "ingredient", count: 2 },
+      { type: "blocker", kind: "slime", count: 24 },
+      { type: "blocker", kind: "lock", count: 8 },
+    ],
+    ingredientCells: [[0, 3], [0, 7]],
+    blockers: [
+      blocker("slime", diamond(12, 11, 3), 1),
+      blocker("lock", frame(12, 11).filter(([, c], i) => i % 4 === 0 && c !== 3 && c !== 7)),
+      blocker("stone", [[0, 0], [0, 10], [11, 0], [11, 10], [6, 5]], 1),
+    ],
+    slime: { perMove: 2 },
+    hint: "Финал игры: иголка, яйцо, ларец — всё сразу. Призму береги для слизи.",
+  }),
 ];
 
-export const LEVELS_PER_CHAPTER = 8;
+export const LEVELS_PER_CHAPTER = 15;
 
 export function levelsOfChapter(chapter: number): LevelDef[] {
   return LEVELS.filter((l) => l.chapter === chapter);
+}
+
+/**
+ * Порядок прохождения: главы подряд, внутри главы вставные id идут после
+ * исторических. Сейвы хранят frontier в id, но сравнивать id нельзя —
+ * сравнивай позиции здесь.
+ */
+export const PROGRESSION: LevelDef[] = CHAPTERS.flatMap((c) => levelsOfChapter(c.id));
+
+const POS_BY_ID = new Map(PROGRESSION.map((l, i) => [l.id, i]));
+
+export function progressionIndex(id: number): number {
+  return POS_BY_ID.get(id) ?? -1;
+}
+
+/** Следующий по тропе id; null — если уровня нет в кампании или он последний. */
+export function nextLevelId(id: number): number | null {
+  const i = POS_BY_ID.get(id);
+  return i === undefined || i + 1 >= PROGRESSION.length ? null : PROGRESSION[i + 1].id;
 }
 
 export function getLevel(id: number): LevelDef | undefined {

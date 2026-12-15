@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createRun, objectiveProgress, starThresholds } from "../game/engine";
 import type { LevelDef, SpecialKind } from "../game/types";
 import { ENERGY_REFILL_GEMS } from "../meta/economy";
-import { ENERGY_MAX, RESCUE_MOVES } from "../meta/save";
+import { energyCap, RESCUE_MOVES } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
 import { showRewarded } from "../platform/vk";
 import { ObjectiveIcon } from "./Sprite";
@@ -147,7 +147,7 @@ export function StartSheet({
           <span className="chip">
             <ObjectiveIcon texture="ic_heart" px={20} />
             <span>
-              {state.energy}/{ENERGY_MAX}
+              {state.energy}/{energyCap(state)}
             </span>
           </span>
           <button className="btn btn-gold btn-lg btn-ready flex-1" onClick={play}>

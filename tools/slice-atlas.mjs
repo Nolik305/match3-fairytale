@@ -62,6 +62,26 @@ const SHEETS = [
     group: "icons",
   },
   {
+    // Награды мета-слоя: короны (валюта), стрик, щит защиты, ключ чертога,
+    // кошели жалованья и медаль зала славы.
+    file: "meta_icons3.png",
+    cols: 3,
+    rows: 2,
+    size: 112,
+    names: ["ic_crown", "ic_flame", "ic_shield", "ic_key", "ic_pouch", "ic_medal"],
+    group: "icons",
+  },
+  {
+    // Портреты рассказчиков сюжетных вставок: золотые медальоны, лица читаемы
+    // в диалоговом окне на 96–120px.
+    file: "story_portraits.png",
+    cols: 3,
+    rows: 2,
+    size: 128,
+    names: ["ic_firebird", "ic_koschei", "ic_princess", "ic_yaga", "ic_dragon", "ic_cat"],
+    group: "icons",
+  },
+  {
     // Декор карты живёт только в DOM, атлас Phaser ему не нужен: <img> по URL.
     // grounded — сажать в землю: контактная тень и град цвета под фон главы.
     file: "decor_garden.png",

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AD_COINS, SHARE_COINS, ENERGY_REFILL_GEMS } from "../meta/economy";
-import { RESCUE_MOVES } from "../meta/save";
+import { RESCUE_MOVES, STREAK_TIERS } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
 import { share, showRewarded, haptic } from "../platform/vk";
 import { Icon } from "./Sprite";
@@ -48,14 +48,48 @@ export function WinSheet({
   /** Ивент уже пройден сегодня: награду не показываем — редьюсер её и не выдал. */
   hideReward?: boolean;
 }) {
-  const { dispatch } = useMeta();
+  const { state, dispatch } = useMeta();
   const [doubled, setDoubled] = useState(false);
+  // Веха стрика начислена редьюсером на этом же побеге — показываем её один раз.
+  const award = hideReward ? null : state.streakAward;
+  const top = STREAK_TIERS[STREAK_TIERS.length - 1];
+  const nextTier = state.streak < top.at ? STREAK_TIERS.find((t) => t.at > state.streak)?.at : Math.ceil((state.streak + 1) / top.at) * top.at;
   return (
     <Sheet title="Уровень пройден!" onClose={onHome}>
       <Stars count={stars} />
       <p className="mb-3 text-center text-[15px] font-black text-gold-2">
         {score.toLocaleString("ru-RU")} очков · {subtitle ?? `уровень ${levelId}`}
       </p>
+      {award && (
+        <div className="inset mb-3 rounded-2xl px-3 py-2 text-center">
+          <span className="flex items-center justify-center gap-1.5 text-[15px] font-black text-ember">
+            <Icon kind="flame" px={24} /> Серия ×{award.at}!
+          </span>
+          <span className="mt-1 flex items-center justify-center gap-3 text-[14px] font-black">
+            <span className="flex items-center gap-1 text-gold-2">
+              <Icon kind="coin" px={22} /> +{award.coins}
+            </span>
+            {award.gems > 0 && (
+              <span className="flex items-center gap-1 text-sky">
+                <Icon kind="gem" px={22} /> +{award.gems}
+              </span>
+            )}
+            <span className="flex items-center gap-1">
+              <Icon kind="crown" px={22} /> +{award.crowns}
+            </span>
+            {award.booster && (
+              <span className="flex items-center gap-1">
+                <Icon kind="star" px={20} /> бустер
+              </span>
+            )}
+          </span>
+        </div>
+      )}
+      {!award && nextTier && (
+        <p className="mb-3 -mt-1 text-center text-[11px] opacity-60">
+          <Icon kind="flame" px={13} /> до награды за серию ×{nextTier}: ещё {Math.max(1, nextTier - state.streak)}
+        </p>
+      )}
       {!hideReward && (
         <div className="mb-4 flex justify-center gap-3">
           <div className="card flex items-center gap-2 px-3 py-2">
@@ -170,7 +204,7 @@ export function LoseSheet({
       </div>
       {rescued ? (
         <p className="mt-3 rounded-2xl bg-gold/15 p-3 text-center text-[13px] leading-snug text-gold-2">
-          Включилась защита автора: следующая попытка бесплатно и с +{RESCUE_MOVES} ходами.
+          <Icon kind="shield" px={16} /> Включилась защита автора: следующая попытка бесплатно и с +{RESCUE_MOVES} ходами.
         </p>
       ) : toRescue > 0 && toRescue < 3 ? (
         <p className="mt-3 text-center text-[12px] opacity-60">
