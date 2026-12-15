@@ -437,7 +437,6 @@ function topUpIngredients(state: RunState): void {
     if (spot < 0) continue;
     const occupant = board.cells[idx(board, spot, c)]!;
     occupant.ingredient = true;
-    occupant.special = null;
     inFlight++;
     state.events.push({ t: "spawn", to: { r: spot, c }, id: occupant.id });
   }
@@ -447,7 +446,10 @@ function findSpawnRow(state: RunState, c: number): number {
   const board = state.board;
   for (let r = 0; r < board.rows; r++) {
     const cell = board.cells[idx(board, r, c)];
-    if (cell && !cell.immutable && !cell.blocker && !cell.ingredient) return r;
+    // Спецфишку в шахту не берём: раньше она молча становилась «носителем»
+    // ингредиента и пропадала без взрыва и без события — спецфишка исчезала
+    // с поля бесследно.
+    if (cell && !cell.immutable && !cell.blocker && !cell.ingredient && !cell.special) return r;
   }
   return -1;
 }

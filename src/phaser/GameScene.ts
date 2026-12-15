@@ -97,8 +97,6 @@ export class GameScene extends Phaser.Scene {
   private at = new Map<number, number>();
   /** Счётчик очереди появления новых фишек: «колонка:граница отсека» → порядок вылета. */
   private spawnOrder = new Map<string, number>();
-  /** Кадр → ещё уезжающая из него фишка (мс): проявляться в нём сразу нельзя. */
-  private leaving = new Map<number, number>();
   /** Пауза, уже розданная в текущем витке каскада: дальше события идут пачкой. */
   private phaseWait = 0;
   private selection: Pos | null = null;
@@ -239,7 +237,6 @@ export class GameScene extends Phaser.Scene {
     this.marks.clear();
     this.at.clear();
     this.spawnOrder.clear();
-    this.leaving.clear();
   }
 
   // ── геометрия ────────────────────────────────────────────────────────────
@@ -407,6 +404,18 @@ export class GameScene extends Phaser.Scene {
     const frame = this.frameFor(cell);
     const id = this.at.get(i);
     const sprite = id === undefined ? undefined : this.tiles.get(id);
+    if (frame && !sprite) {
+      // Клетка на board есть, а спрайта нет: старый id стёрт чисткой, а клетку
+      // пересоздали. Показываем правду board на месте — иначе спецфишка жила бы
+      // невидимой до финальной сверки после хода.
+      this.claim(i, cell.id);
+      const fresh = this.add.image(x, y, ...this.tex(frame)).setDepth(10);
+      this.tiles.set(cell.id, fresh);
+      const size = this.cell * this.cellScale(cell);
+      fresh.setDisplaySize(size * 0.5, size * 0.5).setAlpha(0);
+      this.tweens.add({ targets: fresh, alpha: 1, displayWidth: size, displayHeight: size, duration: 160, ease: "Back.easeOut" });
+      this.syncGlow(cell, x, y);
+    }
     if (frame && sprite) {
       sprite.setTexture(...this.tex(frame));
       const s = this.cell * this.cellScale(cell);
@@ -897,7 +906,6 @@ export class GameScene extends Phaser.Scene {
       }
     };
     this.spawnOrder.clear();
-    this.leaving.clear();
     this.phaseWait = 0;
     this.colSettle.clear();
     this.colBurnt.clear();
@@ -1249,8 +1257,6 @@ export class GameScene extends Phaser.Scene {
     const kTo = this.keyOf(to);
     this.at.delete(kFrom);
     this.claim(kTo, id);
-    this.leaving.set(kFrom, ms);
-    this.leaving.delete(kTo);
     const target = this.center(to);
     if (sprite) {
       this.trackFlight(to.c, ms);
@@ -1325,7 +1331,6 @@ export class GameScene extends Phaser.Scene {
       // ровно через этот ряд, и плитка, проявившаяся под ним, наезжает на
       // летящую фишку (f=0,82 на карманах 21-го уровня под ящиками).
       const fly = this.waitCol(to.c);
-      this.leaving.delete(this.keyOf(to));
       sprite.setDisplaySize(target * 0.5, target * 0.5).setPosition(p.x, p.y).setAlpha(0);
       const appear = pocketAppearMs(n, fly);
       this.tweens.add({ targets: sprite, alpha: 1, scale: target / sprite.width, duration: 170, delay: appear, ease: "Back.easeOut" });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createRun, swap, useBooster, objectivesDone, objectiveProgress, hint } from "./engine";
-import { createBoard, findMatches, isSolid, isSwappable, at } from "./board";
+import { createRun, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle } from "./engine";
+import { createBoard, findMatches, hasPossibleMove, isSolid, isSwappable, at } from "./board";
 import { shapeForGroup, comboOf, blastOf } from "./specials";
 import { mulberry32 } from "./rng";
 import { LEVELS } from "./levels";
@@ -930,5 +930,76 @@ describe("аудит механики", () => {
     put(run.board, 2, 3, "bomb");
     expect(useBooster(run, "swap", { r: 2, c: 2 }, { r: 2, c: 3 })).toBe(true);
     expect(run.events.filter((e) => e.t === "specialFire")).toHaveLength(2);
+  });
+});
+
+describe("инварианты поля и цепные реакции", () => {
+  /** После каждого законченного хода поле должно быть целым: ни дыр, ни дублей. */
+  function assertWhole(run: RunState, note: string): void {
+    const ids = new Set<number>();
+    for (const cell of run.board.cells) {
+      expect(cell, `${note}: пустая клетка`).not.toBeNull();
+      if (!cell) continue;
+      expect(ids.has(cell.id), `${note}: фишка ${cell.id} в двух клетках`).toBe(false);
+      ids.add(cell.id);
+      if (!isSolid(cell)) expect(cell.kind, `${note}: клетка без цвета`).not.toBeNull();
+    }
+  }
+
+  it("один своп сносит обе независимые группы, а не одну из них", () => {
+    const run = createRun(levelOf(5, 5), { seed: 4 });
+    // a из (2,1) уезжает наверх и достраивает тройку по строке 1,
+    // а c из (1,1) приезжает вниз и достраивает тройку по строке 2.
+    run.board = shapeBoard([
+      [2, 0, "c"], [2, 2, "c"], [2, 3, "m"],
+      [1, 0, "a"], [1, 2, "a"], [1, 1, "c"], [1, 3, "k"], [2, 1, "a"],
+    ]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    expect(swap(run, { r: 1, c: 1 }, { r: 2, c: 1 })).toBe(true);
+    const cleared = new Set<number>();
+    for (const e of run.events) {
+      if (e.t !== "clear") continue;
+      for (const c of e.cells) cleared.add(c.pos.r * run.board.cols + c.pos.c);
+    }
+    for (const [r, c] of [[1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]]) {
+      expect(cleared.has(r * run.board.cols + c), `клетка ${r}:${c} не снесена`).toBe(true);
+    }
+    assertWhole(run, "после двойного свипа");
+  });
+
+  it("спецфишка, попавшая в зону взрыва, детонирует ровно один раз", () => {
+    const run = createRun(levelOf(5, 5), { seed: 5 });
+    put(run.board, 2, 2, "bomb");
+    put(run.board, 3, 2, "bomb");
+    expect(useBooster(run, "hammer", { r: 2, c: 2 })).toBe(true);
+    const fires = run.events.filter((e) => e.t === "specialFire");
+    const key = (p: Pos) => `${p.r}:${p.c}`;
+    const counts = new Map<string, number>();
+    for (const f of fires) counts.set(key(f.pos), (counts.get(key(f.pos)) ?? 0) + 1);
+    expect(counts.get("2:2")).toBe(1);
+    expect(counts.get("3:2")).toBe(1);
+    assertWhole(run, "после двойной детонации");
+  });
+
+  it("перемешка не оставляет готовых линий и тупиков", () => {
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 977 });
+      reshuffle(run);
+      expect(findMatches(run.board), `уровень ${level.id}: готовая линия после перемешки`).toHaveLength(0);
+      expect(hasPossibleMove(run.board), `уровень ${level.id}: тупик после перемешки`).toBe(true);
+    }
+  });
+
+  it("бот не плодит дыр и дублей фишек на длинной дистанции", () => {
+    for (const level of LEVELS) {
+      const run = createRun(level, { seed: level.id * 31337 });
+      let guard = 12;
+      while (run.status === "playing" && guard-- > 0) {
+        const pair = hint(run);
+        if (!pair) break;
+        swap(run, pair[0], pair[1]);
+        assertWhole(run, `уровень ${level.id}, ход ${12 - guard}`);
+      }
+    }
   });
 });
