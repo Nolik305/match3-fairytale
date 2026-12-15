@@ -5,13 +5,13 @@ import { Sheet } from "../Sheet";
 
 function Toggle({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (next: boolean) => void }) {
   return (
-    <button className="mb-2 flex w-full items-center gap-3 rounded-[20px] border-2 border-white/70 bg-white/60 px-3 py-2 text-left" onClick={() => onChange(!on)}>
+    <button className="row mb-2 flex w-full items-center gap-3 rounded-[20px] px-3 py-2 text-left" onClick={() => onChange(!on)}>
       <span className="flex-1">
         <span className="block text-[15px] font-black">{label}</span>
         <span className="block text-[12px] opacity-65">{hint}</span>
       </span>
       <span className={`relative h-8 w-14 rounded-full transition ${on ? "bg-mint" : "bg-ink/30"}`}>
-        <span className={`absolute top-1 h-6 w-6 rounded-full bg-white transition-all ${on ? "left-7" : "left-1"}`} />
+        <span className={`knob absolute top-1 h-6 w-6 rounded-full transition-all ${on ? "left-7" : "left-1"}`} />
       </span>
     </button>
   );
@@ -42,7 +42,23 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
         onChange={(next) => dispatch({ t: "settings", patch: { hints: next } })}
       />
 
-      <div className="mt-3 rounded-[20px] bg-ink/5 p-3 text-[12px] leading-relaxed opacity-80">
+      <div className="row mb-2 flex items-center gap-3 rounded-[20px] px-3 py-2">
+        <span className="flex-1">
+          <span className="block text-[15px] font-black">Тема</span>
+          <span className="block text-[12px] opacity-65">Тёмная — стиль «Бездны»</span>
+        </span>
+        {(["light", "dark"] as const).map((t) => (
+          <button
+            key={t}
+            className={`btn ${state.theme === t ? "btn-gold" : "btn-ghost"} px-3! py-1.5! text-[12px]!`}
+            onClick={() => dispatch({ t: "settings", patch: { theme: t } })}
+          >
+            {t === "light" ? "Светлая" : "Тёмная"}
+          </button>
+        ))}
+      </div>
+
+      <div className="inset mt-3 rounded-[20px] p-3 text-[12px] leading-relaxed opacity-80">
         Прогресс хранится локально{isVK() ? " и синхронизируется с аккаунтом VK" : ""}. Сейчас: уровень {state.level}, ★{" "}
         {Object.values(state.stars).reduce((a, b) => a + b, 0)}, побед {state.wins}, лучший каскад ×{state.bestCascade}.
       </div>

@@ -51,8 +51,8 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
             : ready
               ? "border-gold/70 bg-gold/15"
               : lockedCol
-                ? "border-white/60 bg-white/40 opacity-55"
-                : "border-white/60 bg-white/50 opacity-60"
+                ? "b-line soft opacity-55"
+                : "b-line soft opacity-60"
         }`}
         disabled={!ready}
         onClick={() => claim(tier, premium)}
@@ -112,7 +112,7 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
           <div key={t.tier} data-current={t.tier === Math.min(tiers.length, level + 1) ? true : undefined} className="flex w-[112px] shrink-0 flex-col gap-1">
             <div
               className={`grid h-8 place-items-center rounded-xl text-[13px] font-black ${
-                level >= t.tier ? "bg-gold text-ink" : t.tier === tiers.length ? "bg-candy text-white" : "bg-ink/80 text-white"
+                level >= t.tier ? "on-gold" : t.tier === tiers.length ? "bg-candy text-white" : "on-dark"
               }`}
             >
               {t.tier === tiers.length ? "★ " : ""}

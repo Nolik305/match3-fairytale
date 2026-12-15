@@ -17,6 +17,10 @@ function Shell() {
   }, [state.sound]);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = state.theme;
+  }, [state.theme]);
+
+  useEffect(() => {
     if (level) return;
     const t = setTimeout(() => void import("./ui/GameScreen"), 1200);
     return () => clearTimeout(t);

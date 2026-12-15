@@ -14,7 +14,7 @@ export function Sheet({
   children: ReactNode;
   wide?: boolean;
 }) {
-  const accent = { gold: "#ffb400", candy: "#ff4d6d", mint: "#2fbf4f", sky: "#0b84d8" }[tone];
+  const accent = { gold: "var(--tone-gold)", candy: "var(--tone-candy)", mint: "var(--tone-mint)", sky: "var(--tone-sky)" }[tone];
   return (
     <div
       className="sheet-backdrop"
@@ -39,7 +39,7 @@ export function Sheet({
 export function Prize({ icon, value, label }: { icon: ReactNode; value?: string | number; label?: string }) {
   return (
     <div className="flex flex-col items-center gap-1">
-      <div className="grid h-12 w-12 place-items-center rounded-2xl bg-ink/5">{icon}</div>
+      <div className="inset grid h-12 w-12 place-items-center rounded-2xl">{icon}</div>
       {value !== undefined && <span className="text-[13px] font-black text-gold-2">{value}</span>}
       {label && <span className="text-[11px] opacity-70">{label}</span>}
     </div>

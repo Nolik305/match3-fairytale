@@ -17,7 +17,7 @@ function Chip({ kind, value, onClick, hint }: { kind: string; value: string; onC
         <Icon kind={kind} px={22} />
       </span>
       <span>{value}</span>
-      {onClick && <span className="ml-0.5 grid h-5 w-5 place-items-center rounded-full bg-gold text-[13px] text-ink">+</span>}
+      {onClick && <span className="on-gold ml-0.5 grid h-5 w-5 place-items-center rounded-full text-[13px]">+</span>}
     </button>
   );
 }

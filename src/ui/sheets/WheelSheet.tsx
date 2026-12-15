@@ -107,10 +107,10 @@ export function WheelSheet({ onClose }: { onClose: () => void }) {
                 style={{ transform: `translate(-50%,-50%) rotate(${s.angle}deg) translateY(-88px) rotate(${-s.angle}deg)` }}
               >
                 <Icon kind={s.prize.icon} px={26} />
-                <span className="text-[11px] font-black text-ink/80">{s.prize.label}</span>
+                <span className="text-[11px] font-black" style={{ color: "rgba(34,54,79,0.8)" }}>{s.prize.label}</span>
               </div>
             ))}
-            <div className="absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-white bg-gold-2" />
+            <div className="absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 b-line bg-gold-2" />
           </div>
         </div>
         {prizeText && (

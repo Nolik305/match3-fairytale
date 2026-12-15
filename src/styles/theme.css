@@ -20,6 +20,41 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Тёмная тема говорит шрифтами Bezdna Idle: Unbounded для заголовков и кнопок,
+   Manrope для текста. Подсеты кириллица+латиница лежат в бандле, как Nunito. */
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("../assets/fonts/manrope-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("../assets/fonts/manrope-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Unbounded";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url("../assets/fonts/unbounded-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Unbounded";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url("../assets/fonts/unbounded-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /*
  * Визуальный язык «Сказочных кристаллов» в духе Royal Match: яркое голубое
  * небо с облаками, кремовые «наклейки» вместо карточек, толстые глянцевые
@@ -35,6 +70,7 @@
 
 @theme {
   --font-display: "Nunito", "Segoe UI Rounded", "Comfortaa", system-ui, sans-serif;
+  --font-body: "Nunito", "Segoe UI Rounded", "Comfortaa", system-ui, sans-serif;
 
   --color-void: #bfe6ff;
   --color-grape: #7cc4f0;
@@ -51,6 +87,13 @@
 
   --radius-sticker: 26px;
   --radius-bubble: 34px;
+
+  /* Подложка шапки главы под цветной градиент (инлайн-стиль LevelMap). */
+  --chapter-base: rgba(255, 255, 255, 0.35);
+
+  /* Цвет страницы: им же красятся html/body в index.html до загрузки бандла. */
+  --page-bg: #8fd4ff;
+  --boot-bg: radial-gradient(120% 90% at 50% 0%, #7cc9f7 0%, #4aa6e4 55%, #2b7fc4 100%);
 }
 
 /* Правила вне @layer всегда весят больше любого именованного слоя, поэтому
@@ -66,9 +109,9 @@
 
   html,
   body {
-    font-family: var(--font-display);
+    font-family: var(--font-body);
     color: var(--color-ink);
-    background: #8fd4ff;
+    background: var(--page-bg);
     user-select: none;
   }
 
@@ -261,6 +304,16 @@
     background: rgba(255, 255, 255, 0.92);
     border: 2px solid rgba(34, 54, 79, 0.14);
     box-shadow: 0 5px 0 rgba(34, 54, 79, 0.12), 0 10px 18px rgba(18, 60, 92, 0.15);
+  }
+
+  .btn-sky {
+    color: #06283d;
+    background: linear-gradient(180deg, #a8e6ff 0%, #5cc0ff 55%, #0b84d8 100%);
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 6px 0 #0a5f9c, 0 14px 22px rgba(18, 60, 92, 0.25);
+  }
+
+  .btn-sky:active {
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 2px 0 #0a5f9c, 0 6px 12px rgba(18, 60, 92, 0.25);
   }
 
   .btn-lg {
@@ -718,6 +771,22 @@
     }
   }
 
+  /* Всплывающий подсчёт в «Монетном потоке»: +5 уходит вверх и гаснет. */
+  .rush-pop {
+    animation: rush-pop 0.7s ease-out both;
+  }
+
+  @keyframes rush-pop {
+    from {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(0.9);
+    }
+    to {
+      opacity: 0;
+      transform: translate(-50%, -160%) scale(1.25);
+    }
+  }
+
   /* Заголовки на небе: белый текст с синей объёмной гранью, как у топ-игр жанра. */
   .title-3d {
     font-weight: 900;
@@ -750,5 +819,401 @@
 
   .pb-safe {
     padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  /* ── семантические поверхности ──────────────────────────────────────────
+     Там, где компоненты раньше рисовали белым (строки настроек, слоты,
+     плашки поверх золота). В светлой теме это выглядит как раньше, в тёмной
+     эти классы переключаются на «бездну» — вместо правки каждого tsx. */
+
+  .row {
+    border: 2px solid rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.6);
+  }
+
+  .inset {
+    background: rgba(34, 54, 79, 0.05);
+  }
+
+  .slot {
+    border: 2px solid rgba(34, 54, 79, 0.15);
+    background: #ffffff;
+  }
+
+  .on-gold {
+    background: var(--color-gold);
+    color: #22364f;
+  }
+
+  .on-dark {
+    background: rgba(34, 54, 79, 0.8);
+    color: #ffffff;
+  }
+
+  .on-mint {
+    background: var(--color-mint);
+    color: #22364f;
+  }
+
+  .knob {
+    background: #ffffff;
+  }
+
+  /* Полупрозрачная светлая подложка (плитки, слоты, плашки поверх неба). */
+  .soft {
+    background: rgba(255, 255, 255, 0.65);
+  }
+
+  /* Белая рамка светлой темы, которая в тёмной становится «линией» Bezdna. */
+  .b-line {
+    border-color: rgba(255, 255, 255, 0.72);
+  }
+
+  /* Тоны акцента модалок: в светлой — конфетные, в тёмной — палитра Бездны. */
+  .sheet {
+    --tone-gold: #ffb400;
+    --tone-candy: #ff4d6d;
+    --tone-mint: #2fbf4f;
+    --tone-sky: #0b84d8;
+  }
+
+  /* ── тёмная тема в духе Bezdna Idle ─────────────────────────────────────
+     Тот же слой, тот же каскад: токен-переопределения на html[data-theme]
+     перекрывают :root от @theme (специфичность выше), а утилиты Tailwind
+     по-прежнему выигрывают на элементе, так что переопределять их не нужно.
+     Палитра, радиусы, шрифты и кнопки скопированы из дизайн-системы Bezdna. */
+
+  html[data-theme="dark"] {
+    --color-void: #0b0e13;
+    --color-grape: #141a23;
+    --color-grape-2: #1a2230;
+    --color-haze: #27313f;
+    --color-candy: #ff6b3d;
+    --color-candy-2: #d14a22;
+    --color-gold: #f0b429;
+    --color-gold-2: #ffd166;
+    --color-mint: #3fd0b6;
+    --color-sky: #4cc3ff;
+    --color-ember: #ff6b3d;
+    --color-ink: #c6d0dc;
+
+    --font-display: "Unbounded", "Segoe UI", system-ui, sans-serif;
+    --font-body: "Manrope", "Segoe UI", system-ui, sans-serif;
+
+    --radius-sticker: 14px;
+    --radius-bubble: 16px;
+
+    --chapter-base: rgba(20, 26, 35, 0.62);
+    --page-bg: #0b0e13;
+    --boot-bg: radial-gradient(120% 90% at 50% 0%, #1a2230 0%, #141a23 55%, #0b0e13 100%);
+  }
+
+  html[data-theme="dark"] body,
+  html[data-theme="dark"] {
+    background: #0b0e13;
+  }
+
+  /* Фон «безны»: вместо неба — глубокий сумрак с тёплым и холодным свечением. */
+  html[data-theme="dark"] .sky {
+    background:
+      radial-gradient(90% 55% at 50% -10%, rgba(63, 208, 182, 0.08), transparent 60%),
+      radial-gradient(70% 45% at 85% 100%, rgba(240, 180, 41, 0.06), transparent 60%),
+      linear-gradient(180deg, #0e1219 0%, #0b0e13 100%);
+  }
+
+  /* Облака превращаются в редкие пылинки-звёзды, движение остаётся. */
+  html[data-theme="dark"] .clouds-bg::before {
+    background-image:
+      radial-gradient(2px 2px at 12% 18%, rgba(198, 208, 220, 0.5), transparent 70%),
+      radial-gradient(2px 2px at 34% 9%, rgba(198, 208, 220, 0.35), transparent 70%),
+      radial-gradient(2px 2px at 62% 22%, rgba(198, 208, 220, 0.45), transparent 70%),
+      radial-gradient(2px 2px at 84% 14%, rgba(240, 180, 41, 0.4), transparent 70%),
+      radial-gradient(2px 2px at 74% 48%, rgba(198, 208, 220, 0.3), transparent 70%),
+      radial-gradient(2px 2px at 22% 66%, rgba(63, 208, 182, 0.35), transparent 70%),
+      radial-gradient(2px 2px at 92% 72%, rgba(198, 208, 220, 0.35), transparent 70%);
+  }
+
+  html[data-theme="dark"] .clouds-bg::after {
+    background-image:
+      radial-gradient(2px 2px at 48% 86%, rgba(198, 208, 220, 0.35), transparent 70%),
+      radial-gradient(2px 2px at 10% 94%, rgba(240, 180, 41, 0.3), transparent 70%),
+      radial-gradient(2px 2px at 68% 97%, rgba(198, 208, 220, 0.3), transparent 70%);
+  }
+
+  /* .panel из Bezdna: тёмная панель со слабым внутренним светом кромки. */
+  html[data-theme="dark"] .card,
+  html[data-theme="dark"] .card-solid {
+    background: linear-gradient(180deg, rgba(26, 34, 48, 0.92), rgba(20, 26, 35, 0.92));
+    border: 1px solid #27313f;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 24px rgba(0, 0, 0, 0.35);
+    color: #c6d0dc;
+  }
+
+  html[data-theme="dark"] .glass {
+    background: linear-gradient(180deg, rgba(26, 34, 48, 0.7), rgba(20, 26, 35, 0.55));
+    border: 1px solid #27313f;
+    backdrop-filter: blur(10px);
+  }
+
+  html[data-theme="dark"] .hot-ring {
+    background:
+      linear-gradient(#141a23, #141a23) padding-box,
+      conic-gradient(from 18deg, #f0b429, #ff6b3d, #4cc3ff, #3fd0b6, #f0b429) border-box;
+    border-width: 2px;
+  }
+
+  html[data-theme="dark"] .shine::after {
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+  }
+
+  /* Кнопки Bezdna: плоский градиент, жёсткая нижняя грань, нажатие на 1px,
+     шрифт заголовков. Грани цвета darker-оттенка самой кнопки. */
+  html[data-theme="dark"] .btn {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 0.01em;
+    border-radius: 12px;
+    text-shadow: none;
+    transition: transform 0.08s ease, filter 0.08s ease, opacity 0.08s ease;
+  }
+
+  html[data-theme="dark"] .btn:active {
+    transform: translateY(1px) scale(0.98);
+  }
+
+  html[data-theme="dark"] .btn:disabled {
+    filter: saturate(0.4);
+    opacity: 0.42;
+  }
+
+  html[data-theme="dark"] .btn-gold {
+    color: #241a02;
+    background: linear-gradient(180deg, #ffd166 0%, #f0b429 55%, #c98d12 100%);
+    box-shadow: 0 4px 0 #7a5a08, 0 6px 18px rgba(240, 180, 41, 0.25);
+  }
+
+  html[data-theme="dark"] .btn-gold:active {
+    box-shadow: 0 2px 0 #7a5a08, 0 3px 10px rgba(240, 180, 41, 0.2);
+  }
+
+  html[data-theme="dark"] .btn-candy {
+    color: #2b0d02;
+    background: linear-gradient(180deg, #ff9068 0%, #ff6b3d 55%, #d14a22 100%);
+    box-shadow: 0 4px 0 #7c2c10, 0 6px 18px rgba(255, 107, 61, 0.22);
+  }
+
+  html[data-theme="dark"] .btn-candy:active {
+    box-shadow: 0 2px 0 #7c2c10, 0 3px 10px rgba(255, 107, 61, 0.18);
+  }
+
+  html[data-theme="dark"] .btn-mint {
+    color: #03211b;
+    background: linear-gradient(180deg, #63e2cb 0%, #3fd0b6 55%, #1f9c87 100%);
+    box-shadow: 0 4px 0 #0d5c4f, 0 6px 18px rgba(63, 208, 182, 0.22);
+  }
+
+  html[data-theme="dark"] .btn-mint:active {
+    box-shadow: 0 2px 0 #0d5c4f, 0 3px 10px rgba(63, 208, 182, 0.18);
+  }
+
+  html[data-theme="dark"] .btn-ghost {
+    color: #c6d0dc;
+    background: linear-gradient(180deg, #232d3c, #1a2230);
+    border: 1px solid #27313f;
+    box-shadow: 0 4px 0 #0c1017;
+  }
+
+  html[data-theme="dark"] .btn-sky {
+    color: #04212e;
+    background: linear-gradient(180deg, #7fd8ff 0%, #4cc3ff 55%, #1f8ac2 100%);
+    box-shadow: 0 4px 0 #0d4a66, 0 6px 18px rgba(76, 195, 255, 0.22);
+  }
+
+  html[data-theme="dark"] .btn-sky:active {
+    box-shadow: 0 2px 0 #0d4a66, 0 3px 10px rgba(76, 195, 255, 0.18);
+  }
+
+  html[data-theme="dark"] .btn-ghost:active {
+    box-shadow: 0 2px 0 #0c1017;
+  }
+
+  html[data-theme="dark"] .chip {
+    background: #141a23;
+    border: 1px solid #27313f;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 12px rgba(0, 0, 0, 0.35);
+    color: #c6d0dc;
+  }
+
+  html[data-theme="dark"] .badge {
+    background: linear-gradient(180deg, #f26367, #e5484d);
+    border: 1px solid #0b0e13;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+  }
+
+  html[data-theme="dark"] .sheet-backdrop {
+    background: rgba(4, 7, 12, 0.75);
+    backdrop-filter: blur(3px);
+  }
+
+  html[data-theme="dark"] .node {
+    background: linear-gradient(180deg, #2a3648, #1a2230 60%, #141a23);
+    border: 2px solid #27313f;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 5px 0 #0c1017, 0 10px 18px rgba(0, 0, 0, 0.45);
+    color: #c6d0dc;
+    text-shadow: none;
+    font-family: var(--font-display);
+  }
+
+  html[data-theme="dark"] .node-done {
+    background: linear-gradient(180deg, #63e2cb, #3fd0b6 55%, #1f9c87);
+    border-color: #0d5c4f;
+    color: #03211b;
+    box-shadow: 0 5px 0 #0a4438, 0 10px 18px rgba(0, 0, 0, 0.45);
+  }
+
+  html[data-theme="dark"] .node-lock {
+    background: #141a23;
+    border-color: #27313f;
+    color: #5c6a7d;
+    box-shadow: 0 5px 0 #0c1017;
+  }
+
+  html[data-theme="dark"] .node-now {
+    background: linear-gradient(180deg, #ffd166, #f0b429 55%, #c98d12);
+    border-color: #7a5a08;
+    color: #241a02;
+    box-shadow: 0 5px 0 #5c4406, 0 10px 22px rgba(240, 180, 41, 0.3);
+  }
+
+  html[data-theme="dark"] .rope {
+    background: repeating-linear-gradient(90deg, rgba(139, 152, 169, 0.5) 0 8px, rgba(139, 152, 169, 0.15) 8px 16px);
+  }
+
+  html[data-theme="dark"] .chapter-head {
+    color: #e8eef6;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    font-family: var(--font-display);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 20px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Вуаль над артём главы становится ночной, чтобы номера узлов читались. */
+  html[data-theme="dark"] .chapter-scrim {
+    background:
+      linear-gradient(180deg, rgba(11, 14, 19, 0.6), rgba(11, 14, 19, 0.72)),
+      radial-gradient(120% 55% at 50% 0%, rgba(11, 14, 19, 0.55), rgba(11, 14, 19, 0) 62%);
+  }
+
+  html[data-theme="dark"] .mote {
+    background: radial-gradient(circle, rgba(255, 209, 102, 0.9), rgba(240, 180, 41, 0) 70%);
+  }
+
+  html[data-theme="dark"] .act {
+    font-family: var(--font-display);
+    font-weight: 700;
+    border-radius: 12px;
+    border: 1px solid #27313f;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 0 #0c1017, 0 8px 16px rgba(0, 0, 0, 0.4);
+    text-shadow: none;
+  }
+
+  html[data-theme="dark"] .act:active {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 2px 0 #0c1017, 0 5px 10px rgba(0, 0, 0, 0.4);
+  }
+
+  html[data-theme="dark"] .act-icon {
+    filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5));
+  }
+
+  html[data-theme="dark"] .act-gold {
+    color: #241a02;
+    background: linear-gradient(180deg, #ffd166 0%, #f0b429 55%, #c98d12 100%);
+  }
+
+  html[data-theme="dark"] .act-candy {
+    color: #2b0d02;
+    background: linear-gradient(180deg, #ff9068 0%, #ff6b3d 55%, #d14a22 100%);
+  }
+
+  html[data-theme="dark"] .act-mint {
+    color: #03211b;
+    background: linear-gradient(180deg, #63e2cb 0%, #3fd0b6 55%, #1f9c87 100%);
+  }
+
+  html[data-theme="dark"] .act-sky {
+    color: #04212e;
+    background: linear-gradient(180deg, #7fd8ff 0%, #4cc3ff 55%, #1f8ac2 100%);
+  }
+
+  html[data-theme="dark"] .act-slate {
+    color: #c6d0dc;
+    background: linear-gradient(180deg, #232d3c 0%, #1a2230 100%);
+  }
+
+  html[data-theme="dark"] .bar {
+    background: #0b0e13;
+    border: 1px solid #27313f;
+  }
+
+  html[data-theme="dark"] .title-3d {
+    color: #f2f6fb;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 0 18px rgba(0, 0, 0, 0.4);
+    font-family: var(--font-display);
+  }
+
+  html[data-theme="dark"] .sheet-title {
+    color: #e8eef6;
+    text-shadow: none;
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  /* Семантические поверхности в тёмной теме. */
+  html[data-theme="dark"] .row {
+    border: 1px solid #27313f;
+    background: rgba(26, 34, 48, 0.7);
+  }
+
+  html[data-theme="dark"] .inset {
+    background: rgba(11, 14, 19, 0.6);
+  }
+
+  html[data-theme="dark"] .slot {
+    border: 1px solid #27313f;
+    background: #1a2230;
+  }
+
+  html[data-theme="dark"] .on-gold {
+    color: #241a02;
+  }
+
+  html[data-theme="dark"] .on-dark {
+    background: #0b0e13;
+    color: #c6d0dc;
+  }
+
+  html[data-theme="dark"] .on-mint {
+    color: #03211b;
+  }
+
+  html[data-theme="dark"] .knob {
+    background: #c6d0dc;
+  }
+
+  html[data-theme="dark"] .soft {
+    background: rgba(26, 34, 48, 0.75);
+  }
+
+  html[data-theme="dark"] .b-line {
+    border-color: #27313f;
+  }
+
+  html[data-theme="dark"] .sheet {
+    --tone-gold: #f0b429;
+    --tone-candy: #ff6b3d;
+    --tone-mint: #3fd0b6;
+    --tone-sky: #4cc3ff;
   }
 }

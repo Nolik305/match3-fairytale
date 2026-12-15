@@ -87,7 +87,6 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
           </button>
           <button
             className="btn btn-sky"
-            style={{ background: "linear-gradient(180deg,#a8e6ff,#5cc0ff 55%,#0b84d8)", color: "#06283d" }}
             onClick={() => {
               void share("Сказочные кристаллы", "Три в ряд с русскими сказками — играй со мной!");
               dispatch({ t: "share", coins: SHARE_COINS });
@@ -96,11 +95,20 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
             Поделиться · +1 ◆
           </button>
           <button
+            className="btn btn-mint"
+            disabled={state.energy >= 5}
+            onClick={async () => {
+              if (await showRewarded()) dispatch({ t: "adEnergy" });
+            }}
+          >
+            <Icon kind="energy" px={22} /> Реклама · +2 ♥
+          </button>
+          <button
             className="btn btn-ghost"
             disabled={state.gems < ENERGY_REFILL_GEMS || state.energy >= 5}
             onClick={() => dispatch({ t: "topUpEnergy" })}
           >
-            <Icon kind="energy" px={22} /> Энергия · {ENERGY_REFILL_GEMS} ◆
+            <Icon kind="energy" px={22} /> Все ♥ · {ENERGY_REFILL_GEMS} ◆
           </button>
         </div>
       </div>

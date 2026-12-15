@@ -32,7 +32,7 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
           <div
             key={q.id}
             className={`flex items-center gap-2 rounded-[20px] border-2 p-2 ${
-              q.claimed ? "border-mint/60 bg-mint/15" : q.done ? "border-gold/70 bg-gold/10 hot-ring" : "border-white/70 bg-white/60"
+              q.claimed ? "border-mint/60 bg-mint/15" : q.done ? "border-gold/70 bg-gold/10 hot-ring" : "b-line soft"
             }`}
           >
             <ObjectiveIcon texture={q.texture} px={38} />
@@ -76,7 +76,7 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
 
       <div
         className={`mb-4 flex items-center gap-3 rounded-[20px] border-2 p-3 ${
-          chestTaken ? "border-mint/60 bg-mint/15" : chestOpen ? "border-gold/70 bg-gold/10 hot-ring" : "border-white/70 bg-white/60"
+          chestTaken ? "border-mint/60 bg-mint/15" : chestOpen ? "border-gold/70 bg-gold/10 hot-ring" : "b-line soft"
         }`}
       >
         <Icon kind="chest" px={44} />
@@ -106,7 +106,7 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
             <div
               key={r.day}
               className={`flex w-[78px] shrink-0 flex-col items-center gap-1 rounded-[18px] border-2 p-2 ${
-                taken ? "border-mint/60 bg-mint/15" : isToday ? "border-gold/70 bg-white/80 hot-ring" : past ? "border-candy/40 bg-white/60" : "border-white/70 bg-white/50 opacity-60"
+                taken ? "border-mint/60 bg-mint/15" : isToday ? "border-gold/70 soft hot-ring" : past ? "border-candy/40 soft" : "b-line soft opacity-60"
               }`}
             >
               <span className="text-[10px] font-black uppercase opacity-70">{isToday ? "Сегодня" : `День ${r.day}`}</span>
