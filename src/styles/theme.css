@@ -558,6 +558,78 @@
     }
   }
 
+  /* ── плитки главного меню ──────────────────────────────────────────────── */
+
+  /* Глянцевые плитки действий в одном языке с .btn-*: градиент, белая окантовка,
+     тёмная нижняя грань и нажатие вниз. Тон задаёт класс act-*. */
+  .act {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 78px;
+    width: 100%;
+    border-radius: 22px;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    font-weight: 900;
+    font-size: 11px;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.65),
+      0 5px 0 rgba(34, 54, 79, 0.18),
+      0 12px 20px rgba(18, 60, 92, 0.2);
+    transition: transform 0.12s ease, filter 0.12s ease;
+  }
+
+  .act:active {
+    transform: translateY(3px);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.5),
+      0 2px 0 rgba(34, 54, 79, 0.18),
+      0 6px 12px rgba(18, 60, 92, 0.2);
+  }
+
+  .act-icon {
+    filter: drop-shadow(0 3px 4px rgba(18, 60, 92, 0.28));
+  }
+
+  .act-gold {
+    color: #6b3d00;
+    background: linear-gradient(180deg, #ffe37e 0%, #ffc22e 55%, #f5a300 100%);
+  }
+
+  .act-candy {
+    color: #fff;
+    background: linear-gradient(180deg, #ff92a8 0%, #ff4d6d 55%, #e0264a 100%);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.15);
+  }
+
+  .act-mint {
+    color: #fff;
+    background: linear-gradient(180deg, #9aee74 0%, #43c93e 55%, #2ba32c 100%);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+  }
+
+  .act-sky {
+    color: #fff;
+    background: linear-gradient(180deg, #9adcff 0%, #37a6ee 55%, #0b84d8 100%);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+  }
+
+  .act-slate {
+    color: #33465c;
+    background: linear-gradient(180deg, #eef4fa 0%, #c3d2e0 55%, #a4b6c8 100%);
+  }
+
+  /* Звёзды и замок узла карты: спрайты вместо текстовых знаков. */
+  .node-stars {
+    filter: drop-shadow(0 1px 1px rgba(18, 60, 92, 0.45));
+  }
+
+  .node-lock-icon {
+    filter: drop-shadow(0 2px 2px rgba(34, 54, 79, 0.35));
+  }
+
   /* ── полоски прогресса ──────────────────────────────────────────────────── */
 
   .bar {

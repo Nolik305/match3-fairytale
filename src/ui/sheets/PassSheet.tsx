@@ -68,7 +68,7 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
             {src.gems}
           </span>
         )}
-        <span className="opacity-70">{taken ? "✓" : !open ? "🔒" : lockedCol ? "премиум" : src.label}</span>
+        <span className="opacity-70">{taken ? "✓" : !open ? <Icon kind="lock" px={18} className="opacity-70" /> : lockedCol ? "премиум" : src.label}</span>
       </button>
     );
   };

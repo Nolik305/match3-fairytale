@@ -264,10 +264,12 @@ function ChapterBlock({
             onClick={() => onPlay(level)}
             title={isOpen ? level.name : "Пройди предыдущий уровень"}
           >
-            {isOpen ? level.id : "🔒"}
+            {isOpen ? level.id : <Icon kind="lock" px={26} className="node-lock-icon" />}
             {done && (
-              <span className="absolute -bottom-4 left-1/2 flex -translate-x-1/2 gap-[1px] text-[10px] font-black text-gold">
-                {"★".repeat(stars[level.id])}
+              <span className="node-stars absolute -bottom-4 left-1/2 flex -translate-x-1/2 gap-[1px]">
+                {Array.from({ length: stars[level.id] }, (_, i) => (
+                  <Icon key={i} kind="star" px={13} />
+                ))}
               </span>
             )}
           </button>
@@ -279,27 +281,20 @@ function ChapterBlock({
 
 function Action({
   icon,
-  glyph,
   label,
   badge,
   onClick,
   tone = "gold",
 }: {
-  icon?: string;
-  glyph?: string;
+  icon: string;
   label: string;
   badge?: boolean;
   onClick: () => void;
-  tone?: "gold" | "candy" | "mint" | "sky";
+  tone?: "gold" | "candy" | "mint" | "sky" | "slate";
 }) {
-  const bg = { gold: "rgba(255,180,0,0.32)", candy: "rgba(255,77,109,0.24)", mint: "rgba(47,191,79,0.24)", sky: "rgba(11,132,216,0.2)" }[tone];
   return (
-    <button
-      className="relative grid h-[74px] w-full place-items-center rounded-[22px] border-2 border-white/85 text-[11px] font-black text-ink shadow-[0_5px_10px_rgba(18,60,92,0.18)]"
-      style={{ background: bg }}
-      onClick={onClick}
-    >
-      {icon ? <Icon kind={icon} px={32} /> : <span className="text-[28px] leading-[32px]">{glyph}</span>}
+    <button className={`act act-${tone}`} onClick={onClick}>
+      <Icon kind={icon} px={34} className="act-icon" />
       <span className="mt-0.5">{label}</span>
       {badge && <span className="badge" />}
     </button>
@@ -337,14 +332,18 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
   }
 
   return (
-    <div className="flex h-dvh flex-col">
+    // На ПК колонка не растягивается на всю ширину окна: карта глав нарисована
+    // под телефонную секцию ~390px, на широком экране она превращается в полосу.
+    <div className="mx-auto flex h-dvh w-full max-w-[560px] flex-col">
       <header className="px-3 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           {/* min-w-fit: на телефоне шапка валют уходит на вторую строку, а не
               сжимает заголовок в нечитаемую колонку */}
           <div className="min-w-fit flex-1">
             <h1 className="title-3d text-[22px] leading-none">Сказочные кристаллы</h1>
-            <p className="text-[12px] opacity-70">★ {stars} · пройдено {state.wins}</p>
+            <p className="flex items-center gap-1 text-[12px] opacity-70">
+              <Icon kind="star" px={14} /> {stars} · пройдено {state.wins}
+            </p>
           </div>
           <TopBar
             className="ml-auto"
@@ -354,13 +353,13 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
         </div>
         <div className="mt-2 grid grid-cols-4 gap-2">
           <Action icon="gift" label="Ежедневка" badge={dailyReady} onClick={() => setOpen("daily")} tone="candy" />
-          <Action glyph="◉" label="Колесо" badge={wheelFree} onClick={() => setOpen("wheel")} tone="gold" />
+          <Action icon="wheel" label="Колесо" badge={wheelFree} onClick={() => setOpen("wheel")} tone="gold" />
           <Action icon="trophy" label="Ивент" badge onClick={() => setOpen("event")} tone="mint" />
           <Action icon="star" label="Сезон" badge={passReady} onClick={() => setOpen("pass")} tone="sky" />
           <Action icon="chest" label="Магазин" onClick={() => setOpen("shop")} />
-          <Action icon="moves" label="Терем дня" badge={eventTodo} onClick={() => onPlay(eventLevel())} tone="candy" />
-          <Action glyph="VK" label="Лидеры" onClick={openLeaders} tone="sky" />
-          <Action glyph="⚙" label="Настройки" onClick={() => setOpen("settings")} />
+          <Action icon="terem" label="Терем дня" badge={eventTodo} onClick={() => onPlay(eventLevel())} tone="candy" />
+          <Action icon="leaders" label="Лидеры" onClick={openLeaders} tone="sky" />
+          <Action icon="settings" label="Настройки" onClick={() => setOpen("settings")} tone="slate" />
         </div>
         {lbNote && (
           <p className="mt-2 rounded-2xl bg-white/70 px-3 py-2 text-[12px] font-bold text-ink shadow-sm">{lbNote}</p>

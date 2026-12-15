@@ -143,7 +143,7 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
                   Догнать · {CHECKIN_CATCHUP}
                 </button>
               ) : (
-                <span className="text-[12px] opacity-50">🔒</span>
+                <Icon kind="lock" px={18} className="opacity-50" />
               )}
             </div>
           );

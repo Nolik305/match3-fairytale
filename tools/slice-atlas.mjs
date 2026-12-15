@@ -53,6 +53,15 @@ const SHEETS = [
     group: "icons",
   },
   {
+    // Иконки главного меню: колесо, шестерня, подиум лидеров, замок и терем.
+    file: "meta_icons2.png",
+    cols: 3,
+    rows: 2,
+    size: 112,
+    names: ["ic_wheel", "ic_settings", "ic_leaders", "ic_lock", "ic_terem", null],
+    group: "icons",
+  },
+  {
     // Декор карты живёт только в DOM, атлас Phaser ему не нужен: <img> по URL.
     // grounded — сажать в землю: контактная тень и град цвета под фон главы.
     file: "decor_garden.png",
