@@ -276,7 +276,10 @@ export const FX_SLOW = 2;
 
 function tinted(scene: T, texture: string, x: number, y: number, color: number, size: number): Phaser.GameObjects.Image {
   const img = scene.add.image(x, y, texture).setTint(color).setBlendMode(Phaser.BlendModes.ADD);
-  return img.setScale(size / img.width);
+  img.setScale(size / img.width);
+  // Эффект поверх фишек (depth 10), иначе взрыв исчезает под живым тайлом.
+  img.setDepth(12);
+  return img;
 }
 
 /** Исчезает вместе с твином — иначе на длинных каскадах копятся невидимые объекты. */
@@ -295,6 +298,7 @@ function flip(scene: T, sheet: string, anim: string, x: number, y: number, color
   if (!scene.anims.exists(anim) || !scene.textures.exists(sheet)) return;
   const s = scene.add.sprite(x, y, sheet, 0).setTint(color).setBlendMode(blend);
   s.setScale(size / s.frame.width).setRotation(Math.random() * Math.PI * 2);
+  s.setDepth(12);
   s.once("animationcomplete", () => s.destroy());
   s.play({ key: anim, delay });
 }
@@ -567,10 +571,66 @@ export function beamSweep(scene: T, from: { x: number; y: number }, to: { x: num
   const horizontal = from.y === to.y;
   const len = horizontal ? Math.abs(to.x - from.x) : Math.abs(to.y - from.y);
   const bar = scene.add.image(from.x, from.y, FX.dot).setTint(color).setBlendMode(Phaser.BlendModes.ADD);
+  // Выше фишек (depth 10): луч обязан лежать поверх ряда, иначе его перекрывают
+  // ещё живые тайлы, и выстрел читается только по пустым клеткам.
+  bar.setDepth(12);
   const sx = horizontal ? Math.max(1, len / bar.width) : thick / bar.width;
   const sy = horizontal ? thick / bar.height : Math.max(1, len / bar.height);
   scene.tweens.add({ targets: bar, x: to.x, y: to.y, scaleX: sx, scaleY: sy, duration: 150, ease: "Quad.easeOut" });
   scene.tweens.add({ targets: bar, alpha: 0, delay: 150, duration: 170, ease: "Sine.easeIn", onComplete: () => bar.destroy() });
+}
+
+/** Голова ракеты: яркий светляк летит из фишки к краю поля, хвост тянется следом. */
+export function rocketHead(scene: T, from: { x: number; y: number }, to: { x: number; y: number }, color: number, cell: number): void {
+  const head = tinted(scene, FX.dot, from.x, from.y, 0xffffff, cell * 0.55);
+  head.setDepth(13);
+  scene.tweens.add({
+    targets: head,
+    x: to.x,
+    y: to.y,
+    scale: head.scale * 1.5,
+    duration: 190,
+    ease: "Quad.easeIn",
+    onComplete: () => head.destroy(),
+  });
+  const tail = tinted(scene, FX.dot, from.x, from.y, color, cell * 1.0);
+  tail.setAlpha(0.5);
+  tail.setDepth(13);
+  scene.tweens.add({
+    targets: tail,
+    x: to.x,
+    y: to.y,
+    alpha: 0,
+    duration: 280,
+    ease: "Quad.easeIn",
+    onComplete: () => tail.destroy(),
+  });
+}
+
+/** Сгоревшая линия: полупрозрачная полоса вдоль ряда или столбца, гаснет волной. */
+export function lineFlash(scene: T, from: { x: number; y: number }, to: { x: number; y: number }, color: number, thick: number): void {
+  const horizontal = from.y === to.y;
+  const w = horizontal ? Math.abs(to.x - from.x) : thick;
+  const h = horizontal ? thick : Math.abs(to.y - from.y);
+  const rect = scene.add
+    .rectangle((from.x + to.x) / 2, (from.y + to.y) / 2, Math.max(1, w), Math.max(1, h), color)
+    .setAlpha(0.42)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(12);
+  scene.tweens.add({ targets: rect, alpha: 0, duration: 340 * FX_SLOW, ease: "Sine.easeOut", onComplete: () => rect.destroy() });
+}
+
+/** Контур зоны взрыва: квадратная рамка под footprint бомбы или звезды. */
+export function boxZone(scene: T, x: number, y: number, size: number, color: number): void {
+  const rect = scene.add.rectangle(x, y, size, size).setStrokeStyle(Math.max(4, size * 0.05), color).setAlpha(0.9).setDepth(12);
+  scene.tweens.add({
+    targets: rect,
+    scale: 1.18,
+    alpha: 0,
+    duration: 400 * FX_SLOW,
+    ease: "Cubic.easeOut",
+    onComplete: () => rect.destroy(),
+  });
 }
 
 /**

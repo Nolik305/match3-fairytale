@@ -86,6 +86,16 @@ function onlyShape(cells: [number, number, string][]) {
   return shapeForGroup(groups[0]);
 }
 
+/** Клетки, которые обязан снести виток: все элементы групп кроме якорей. */
+function clearedPositions(run: RunState): Set<number> {
+  const out = new Set<number>();
+  for (const e of run.events) {
+    if (e.t !== "clear") continue;
+    for (const c of e.cells) out.add(c.pos.r * run.board.cols + c.pos.c);
+  }
+  return out;
+}
+
 describe("формы совпадений", () => {
   it("горизонтальная линия из четырёх даёт ракету", () => {
     expect(onlyShape([[2, 0, "a"], [2, 1, "a"], [2, 2, "a"], [2, 3, "a"]])).toBe("rocketH");
@@ -1001,5 +1011,259 @@ describe("инварианты поля и цепные реакции", () => {
         assertWhole(run, `уровень ${level.id}, ход ${12 - guard}`);
       }
     }
+  });
+
+  it("глубокие каскады встречаются и каждый виток оставляет поле целым", () => {
+    let deepest = 0;
+    const broken: string[] = [];
+    for (const level of LEVELS) {
+      for (const seed of [3, 17]) {
+        const run = createRun(level, { seed: level.id * 100 + seed });
+        let guard = level.moves;
+        while (run.status === "playing" && guard-- > 0) {
+          const pair = hint(run);
+          if (!pair) break;
+          swap(run, pair[0], pair[1]);
+          deepest = Math.max(deepest, run.cascade);
+          const ids = new Set<number>();
+          for (const cell of run.board.cells) {
+            if (!cell) broken.push(`уровень ${level.id}: пустая клетка`);
+            else if (ids.has(cell.id)) broken.push(`уровень ${level.id}: дубль id ${cell.id}`);
+            else ids.add(cell.id);
+            if (cell && !isSolid(cell) && !cell.kind) broken.push(`уровень ${level.id}: клетка без цвета`);
+          }
+        }
+      }
+    }
+    expect(broken.slice(0, 5)).toEqual([]);
+    expect(deepest, "каскады глубже двух не встречаются вовсе — тест каскадов пустой").toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("правила L-, T- и крест-комбинаций", () => {
+  it("L через своп: супер-ракета встаёт в угол, остальные четыре клетки сносятся", () => {
+    const run = createRun(levelOf(5, 5), { seed: 6 });
+    // Горизонт (2,0)-(2,1), вертикаль (0,2)-(1,2), угол (2,2); w приезжает из (3,2).
+    run.board = shapeBoard([[2, 0, "w"], [2, 1, "w"], [0, 2, "w"], [1, 2, "w"], [3, 2, "w"]]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    expect(swap(run, { r: 3, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    const made = run.events.find((e) => e.t === "specialCreated");
+    expect(made && made.t === "specialCreated" && made.special === "super").toBe(true);
+    expect(made && made.t === "specialCreated" && made.pos.r === 2 && made.pos.c === 2).toBe(true);
+    const cleared = clearedPositions(run);
+    for (const [r, c] of [[2, 0], [2, 1], [0, 2], [1, 2]]) {
+      expect(cleared.has(r * 5 + c), `клетка L ${r}:${c} осталась на поле`).toBe(true);
+    }
+    expect(at(run.board, 2, 2)?.special).toBe("super");
+  });
+
+  it("T через своп: супер-ракета встаёт в пересечение, лучи сносятся", () => {
+    const run = createRun(levelOf(5, 5), { seed: 7 });
+    // Horizontal (2,1)-(2,3), vertical (0,2)-(1,2), stem (2,2); w arrives from (3,2).
+    run.board = shapeBoard([[2, 1, "w"], [2, 3, "w"], [0, 2, "w"], [1, 2, "w"], [3, 2, "w"]]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    expect(swap(run, { r: 3, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    const made = run.events.find((e) => e.t === "specialCreated");
+    expect(made && made.t === "specialCreated" && made.special === "super").toBe(true);
+    expect(made && made.t === "specialCreated" && made.pos.r === 2 && made.pos.c === 2).toBe(true);
+    const cleared = clearedPositions(run);
+    for (const [r, c] of [[2, 1], [2, 3], [0, 2], [1, 2]]) {
+      expect(cleared.has(r * 5 + c), `клетка T ${r}:${c} осталась на поле`).toBe(true);
+    }
+    expect(at(run.board, 2, 2)?.special).toBe("super");
+  });
+
+  it("спецфишка внутри L детонирует, а супер-ракета всё равно рождается в углу", () => {
+    const run = createRun(levelOf(5, 5), { seed: 8 });
+    run.board = shapeBoard([[2, 0, "w"], [2, 1, "w"], [0, 2, "w"], [1, 2, "w"], [3, 2, "w"]]);
+    put(run.board, 0, 2, "rocketH");
+    expect(swap(run, { r: 3, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    const fire = run.events.find((e) => e.t === "specialFire");
+    expect(fire && fire.t === "specialFire" && fire.pos.r === 0 && fire.pos.c === 2).toBe(true);
+    const made = run.events.find((e) => e.t === "specialCreated");
+    expect(made && made.t === "specialCreated" && made.pos.r === 2 && made.pos.c === 2).toBe(true);
+    // Ракета сносит свой ряд: клетки горизонтали угла не должны пережить взрыв.
+    const cleared = clearedPositions(run);
+    expect(cleared.has(0 * 5 + 0), "ряд ракеты не снесён").toBe(true);
+    expect(cleared.has(2 * 5 + 2), "угол L не должен сноситься — там рождается супер").toBe(false);
+  });
+
+  it("спецфишка, упавшая в новый матч, срабатывает в каскаде, а не в первом витке", () => {
+    const run = createRun(levelOf(5, 5), { seed: 9 });
+    // Виток 0: вертикаль столбца 2 (строки 2-4) после свова (4,3)↔(4,2).
+    // Виток 1: в строку 3 падает ракета (0,2) и достраивает горизонт (3,1)-(3,3).
+    run.board = shapeBoard([
+      [0, 2, "w"], [1, 2, "w"],
+      [3, 1, "w"], [3, 3, "w"],
+      [3, 2, "c"],
+    ]);
+    put(run.board, 0, 2, "rocketH");
+    expect(findMatches(run.board)).toHaveLength(0);
+    expect(swap(run, { r: 4, c: 3 }, { r: 4, c: 2 })).toBe(true);
+    const fire = run.events.find((e) => e.t === "specialFire");
+    expect(fire, "ракета не сработала").toBeTruthy();
+    expect(fire && fire.t === "specialFire" && fire.pos.r === 3 && fire.pos.c === 2).toBe(true);
+    expect(fire && fire.t === "specialFire" && fire.cascade >= 1).toBe(true);
+  });
+});
+
+describe("все ориентации L, T и креста: судьба передвинутой фишки", () => {
+  interface Variant {
+    name: string;
+    /** Клетки фигуры до свова; передвинутая фишка приезжает в `to`. */
+    paint: [number, number, string][];
+    from: [number, number];
+    to: [number, number];
+    /** Все клетки фигуры после свова. */
+    shape: [number, number][];
+    special: SpecialKind | null;
+  }
+
+  const VARIANTS: Variant[] = [
+    { name: "L угол, руки вправо и вверх", paint: [[3, 2, "w"], [2, 3, "w"], [2, 4, "w"], [1, 2, "w"], [0, 2, "w"]], from: [3, 2], to: [2, 2], shape: [[2, 2], [2, 3], [2, 4], [1, 2], [0, 2]], special: "super" },
+    { name: "L угол, руки влево и вверх", paint: [[3, 2, "w"], [2, 1, "w"], [2, 0, "w"], [1, 2, "w"], [0, 2, "w"]], from: [3, 2], to: [2, 2], shape: [[2, 2], [2, 1], [2, 0], [1, 2], [0, 2]], special: "super" },
+    { name: "L угол, руки вправо и вниз", paint: [[1, 2, "w"], [3, 2, "w"], [4, 2, "w"], [2, 3, "w"], [2, 4, "w"]], from: [1, 2], to: [2, 2], shape: [[2, 2], [3, 2], [4, 2], [2, 3], [2, 4]], special: "super" },
+    { name: "L угол, руки влево и вниз", paint: [[1, 2, "w"], [3, 2, "w"], [4, 2, "w"], [2, 1, "w"], [2, 0, "w"]], from: [1, 2], to: [2, 2], shape: [[2, 2], [3, 2], [4, 2], [2, 1], [2, 0]], special: "super" },
+    { name: "T переводом вверх (⊤)", paint: [[3, 2, "w"], [2, 1, "w"], [2, 3, "w"], [0, 2, "w"], [1, 2, "w"]], from: [3, 2], to: [2, 2], shape: [[2, 1], [2, 2], [2, 3], [0, 2], [1, 2]], special: "super" },
+    { name: "T перевёрнутая (⊥)", paint: [[1, 2, "w"], [2, 1, "w"], [2, 3, "w"], [3, 2, "w"], [4, 2, "w"]], from: [1, 2], to: [2, 2], shape: [[2, 1], [2, 2], [2, 3], [3, 2], [4, 2]], special: "super" },
+    { name: "T стволом влево (⊢)", paint: [[1, 3, "w"], [0, 2, "w"], [2, 2, "w"], [1, 0, "w"], [1, 1, "w"]], from: [1, 3], to: [1, 2], shape: [[0, 2], [1, 2], [2, 2], [1, 0], [1, 1]], special: "super" },
+    { name: "T стволом вправо (⊣)", paint: [[1, 1, "w"], [0, 2, "w"], [2, 2, "w"], [1, 3, "w"], [1, 4, "w"]], from: [1, 1], to: [1, 2], shape: [[0, 2], [1, 2], [2, 2], [1, 3], [1, 4]], special: "super" },
+    { name: "крест", paint: [[2, 1, "w"], [2, 3, "w"], [2, 4, "w"], [1, 2, "w"], [3, 2, "w"], [4, 2, "w"]], from: [2, 1], to: [2, 2], shape: [[2, 2], [2, 3], [2, 4], [1, 2], [3, 2], [4, 2]], special: "super" },
+    { name: "простая линия трёх: передвинутая фишка сгорает", paint: [[3, 2, "w"], [2, 1, "w"], [2, 3, "w"]], from: [3, 2], to: [2, 2], shape: [[2, 1], [2, 2], [2, 3]], special: null },
+    { name: "линия четырёх: ракета в клетке руки", paint: [[3, 2, "w"], [2, 0, "w"], [2, 1, "w"], [2, 3, "w"]], from: [3, 2], to: [2, 2], shape: [[2, 0], [2, 1], [2, 2], [2, 3]], special: "rocketH" },
+    { name: "линия пяти: призма в клетке руки", paint: [[3, 2, "w"], [2, 0, "w"], [2, 1, "w"], [2, 3, "w"], [2, 4, "w"]], from: [3, 2], to: [2, 2], shape: [[2, 0], [2, 1], [2, 2], [2, 3], [2, 4]], special: "prism" },
+  ];
+
+  for (const v of VARIANTS) {
+    it(`${v.name}`, () => {
+      const run = createRun(levelOf(5, 5), { seed: 21 });
+      run.board = shapeBoard(v.paint);
+      expect(findMatches(run.board)).toHaveLength(0);
+      const from = { r: v.from[0], c: v.from[1] };
+      const to = { r: v.to[0], c: v.to[1] };
+      const movedId = at(run.board, from.r, from.c)!.id;
+      expect(swap(run, from, to)).toBe(true);
+
+      const made = run.events.filter((e) => e.t === "specialCreated");
+      if (v.special) {
+        expect(made, "спецфишка не родилась").toHaveLength(1);
+        const e = made[0];
+        expect(e && e.t === "specialCreated" && e.special === v.special).toBe(true);
+        expect(e && e.t === "specialCreated" && e.pos.r === to.r && e.pos.c === to.c).toBe(true);
+        // Рука игрока вырастает в спецфишку под своим id и выживает: гравитация
+        // могла утащить её вниз, но обычным тайлом она остаться не должна.
+        const survivor = run.board.cells.find((c) => c?.id === movedId);
+        expect(survivor, "передвинутая фишка не выжила как спецфишка").toBeTruthy();
+        expect(survivor?.special).toBe(v.special);
+      } else {
+        expect(made, "спецфишка не обязана рождаться в простой линии").toHaveLength(0);
+        // Передвинутая фишка того же цвета обязана сгореть вместе с линией.
+        expect(run.board.cells.some((c) => c?.id === movedId), "передвинутая фишка осталась на поле").toBe(false);
+      }
+
+      const cleared = clearedPositions(run);
+      for (const [r, c] of v.shape) {
+        const k = r * 5 + c;
+        if (v.special && r === to.r && c === to.c) {
+          expect(cleared.has(k), "якорь не должен сноситься").toBe(false);
+        } else {
+          expect(cleared.has(k), `клетка ${v.name} ${r}:${c} осталась на поле`).toBe(true);
+        }
+      }
+    });
+  }
+});
+
+describe("свап спецфишки с обычной фишкой запускает её", () => {
+  /** Пара соседних клеток, свап которой не даёт совпадения по цвету. */
+  function cleanPair(): { run: RunState; a: Pos; b: Pos } {
+    const run = createRun(levelOf(6, 6), { seed: 7 });
+    const board = run.board;
+    for (let r = 0; r < board.rows; r++) {
+      for (let c = 0; c + 1 < board.cols; c++) {
+        const ia = r * board.cols + c;
+        const ib = r * board.cols + c + 1;
+        const ca = board.cells[ia]!;
+        const cb = board.cells[ib]!;
+        board.cells[ia] = cb;
+        board.cells[ib] = ca;
+        const clean = findMatches(board).length === 0;
+        board.cells[ia] = ca;
+        board.cells[ib] = cb;
+        if (clean) return { run, a: { r, c }, b: { r, c: c + 1 } };
+      }
+    }
+    throw new Error("нет пары без совпадения");
+  }
+
+  const fireOf = (run: RunState) => run.events.find((e) => e.t === "specialFire");
+
+  it("горизонтальная ракета сносит ряд своей новой клетки", () => {
+    const { run, a, b } = cleanPair();
+    put(run.board, a.r, a.c, "rocketH");
+    expect(swap(run, a, b)).toBe(true);
+    const fire = fireOf(run);
+    expect(fire && fire.t === "specialFire" && fire.special).toBe("rocketH");
+    expect(fire && fire.t === "specialFire" && fire.pos.r === b.r && fire.pos.c === b.c).toBe(true);
+    expect(fire && fire.t === "specialFire" && fire.affected.every((p) => p.r === b.r)).toBe(true);
+    expect(fire && fire.t === "specialFire" && fire.affected.length).toBe(run.board.cols);
+  });
+
+  it("вертикальная ракета сносит столбец своей новой клетки", () => {
+    const { run, a, b } = cleanPair();
+    put(run.board, a.r, a.c, "rocketV");
+    expect(swap(run, a, b)).toBe(true);
+    const fire = fireOf(run);
+    expect(fire && fire.t === "specialFire" && fire.special).toBe("rocketV");
+    expect(fire && fire.t === "specialFire" && fire.affected.every((p) => p.c === b.c)).toBe(true);
+    expect(fire && fire.t === "specialFire" && fire.affected.length).toBe(run.board.rows);
+  });
+
+  it("бомба сносит квадрат 3x3 вокруг новой клетки", () => {
+    const { run, a, b } = cleanPair();
+    put(run.board, a.r, a.c, "bomb");
+    expect(swap(run, a, b)).toBe(true);
+    const fire = fireOf(run);
+    expect(fire && fire.t === "specialFire" && fire.special).toBe("bomb");
+    const board = run.board;
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const r = b.r + dr;
+        const c = b.c + dc;
+        if (r < 0 || c < 0 || r >= board.rows || c >= board.cols) continue;
+        expect(fire && fire.t === "specialFire" && fire.affected.some((p) => p.r === r && p.c === c)).toBe(true);
+      }
+    }
+  });
+
+  it("супер-ракета сносит ряд и столбец новой клетки", () => {
+    const { run, a, b } = cleanPair();
+    put(run.board, a.r, a.c, "super");
+    expect(swap(run, a, b)).toBe(true);
+    const fire = fireOf(run);
+    expect(fire && fire.t === "specialFire" && fire.special).toBe("super");
+    const board = run.board;
+    for (let c = 0; c < board.cols; c++) {
+      expect(fire && fire.t === "specialFire" && fire.affected.some((p) => p.r === b.r && p.c === c)).toBe(true);
+    }
+    for (let r = 0; r < board.rows; r++) {
+      expect(fire && fire.t === "specialFire" && fire.affected.some((p) => p.r === r && p.c === b.c)).toBe(true);
+    }
+  });
+
+  it("бустер переноса тоже запускает спецфишку", () => {
+    const { run, a, b } = cleanPair();
+    put(run.board, a.r, a.c, "rocketV");
+    expect(useBooster(run, "swap", a, b)).toBe(true);
+    const fire = fireOf(run);
+    expect(fire && fire.t === "specialFire" && fire.special).toBe("rocketV");
+    expect(fire && fire.t === "specialFire" && fire.pos.r === b.r && fire.pos.c === b.c).toBe(true);
+    expect(fire && fire.t === "specialFire" && fire.affected.every((p) => p.c === b.c)).toBe(true);
+  });
+
+  it("две обычные фишки без совпадения по-прежнему откатываются", () => {
+    const { run, a, b } = cleanPair();
+    expect(swap(run, a, b)).toBe(false);
+    expect(run.events.some((e) => e.t === "swapBack")).toBe(true);
   });
 });

@@ -583,6 +583,18 @@ export function swap(state: RunState, a: Pos, b: Pos): boolean {
 
   const first = resolveOnce(state, moved);
   if (!first.cleared) {
+    // Спецфишка, свапнутая с обычной, срабатывает на своей новой клетке: в
+    // жанре это стандартный способ запуска. Раньше ракета/бомба/супер просто
+    // откатывали своп, и игрок не мог понять, как их активировать.
+    const fired = ca.special ? { pos: b, cell: ca } : cb.special ? { pos: a, cell: cb } : null;
+    if (fired && fired.cell.special) {
+      const queue: { pos: Pos; cell: Cell }[] = [];
+      const seen = new Set<number>();
+      detonate(state, fired.pos, fired.cell.special, fired.cell.kind, queue, seen);
+      drainDetonations(state, queue, seen);
+      finishMove(state, moved);
+      return true;
+    }
     board.cells[ia] = ca;
     board.cells[ib] = cb;
     state.events.push({ t: "swapBack", a, b });
@@ -653,6 +665,15 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
     if (combo) {
       // Две спецфишки бустер обязан скрещивать так же, как обычный своп.
       applyCombo(state, pos, second, combo);
+      finishMove(state, [second, pos]);
+      return true;
+    }
+    const fired = ca.special ? { pos: second, cell: ca } : cb.special ? { pos, cell: cb } : null;
+    if (fired && fired.cell.special && !findMatches(board).length) {
+      const queue: { pos: Pos; cell: Cell }[] = [];
+      const seen = new Set<number>();
+      detonate(state, fired.pos, fired.cell.special, fired.cell.kind, queue, seen);
+      drainDetonations(state, queue, seen);
       finishMove(state, [second, pos]);
       return true;
     }

@@ -16,9 +16,10 @@
 import Phaser from "phaser";
 import { hint } from "../src/game/engine";
 import { getLevel } from "../src/game/levels";
+import { SPECIAL_TEXTURES, TILES } from "../src/game/constants";
 import { BootScene } from "../src/phaser/BootScene";
 import { GameScene } from "../src/phaser/GameScene";
-import type { Pos, RunState, SpecialKind } from "../src/game/types";
+import type { Cell, Pos, RunState, SpecialKind } from "../src/game/types";
 
 /** Приватные поля сцены, которые нужны рулю: только чтение плюс вход в свап. */
 interface BoardScene {
@@ -281,6 +282,8 @@ async function play(label: string, a: Pos, b: Pos): Promise<Record<string, unkno
   sc.tiles.forEach((sprite) => {
     if (sc.tweens.getTweensOf(sprite).length > 0) flying++;
   });
+  // Сверка с board на покое: текстуры/сироты/пропуски — сюда же.
+  const recon = reconcile();
   // Что именно проигрывалось в момент наезда: поток событий движка за этот ход.
   const stream = sc.run.events.slice(0, 60).map((e) => {
     if (e.t === "fall") return `fall ${e.from.r},${e.from.c}>${e.to.r},${e.to.c}#${e.id}`;
@@ -305,6 +308,7 @@ async function play(label: string, a: Pos, b: Pos): Promise<Record<string, unkno
     worst: Math.round(H.worst * 100) / 100,
     at: H.worstAt,
     trace: H.trace.slice(0, 6),
+    ...(Number(recon.problemCount) > 0 ? { recon } : {}),
   };
 }
 
@@ -343,6 +347,8 @@ export async function playout(levelId: number, seed = 7, maxMoves = 24): Promise
   let worst = 0;
   let worstAt: Hit | null = null;
   let over = 0;
+  let reconProblems = 0;
+  let reconFirst: unknown = null;
   for (let k = 0; k < maxMoves; k++) {
     const sc = H.sc;
     if (!sc) break;
@@ -356,7 +362,11 @@ export async function playout(levelId: number, seed = 7, maxMoves = 24): Promise
       break;
     }
     const r = await play(`move ${k + 1}`, pair[0], pair[1]);
-    const bad = Number(r.co) > 0 || Number(r.clash) > 0 || Number(r.flying) > 0 || Number(r.worst) > 0.25;
+    const bad = Number(r.co) > 0 || Number(r.clash) > 0 || Number(r.flying) > 0 || Number(r.worst) > 0.25 || !!r.recon;
+    if (r.recon) {
+      reconProblems += Number((r.recon as { problemCount: number }).problemCount);
+      reconFirst = reconFirst ?? { move: k + 1, swap: r.swap, recon: r.recon };
+    }
     runs.push(bad ? r : { swap: r.swap, ms: r.ms, frames: r.frames, ov: r.ov, co: r.co, clash: r.clash, flying: r.flying, worst: r.worst });
     ov += Number(r.ov);
     co += Number(r.co);
@@ -367,7 +377,58 @@ export async function playout(levelId: number, seed = 7, maxMoves = 24): Promise
     }
     if (Number(r.worst) > 0.2) over++;
   }
-  return { levelId, seed, moves: runs.length, ov, co, clash, worst, worstAt, slowMoves: over, runs };
+  return { levelId, seed, moves: runs.length, ov, co, clash, worst, worstAt, slowMoves: over, reconProblems, reconFirst, runs };
+}
+
+/**
+ * Сверка сцены с board: ловит симптомы «фишка неожиданно сменилась» и
+ * «передвинутая фишка осталась» — текстура спрайта расходится с видом клетки,
+ * sprite-сирота висит на пустой клетке или на занятой клетки нет спрайта.
+ * Осмысленна только на покое: в полёте at и текстуры ещё догоняют board.
+ */
+function expectedFrame(cell: Cell): string | null {
+  if (cell.special) return SPECIAL_TEXTURES[cell.special];
+  if (cell.kind) return TILES[cell.kind]?.texture ?? null;
+  return null;
+}
+
+function visName(sprite: Phaser.GameObjects.Image): string {
+  return sprite.texture.key !== "board" ? sprite.texture.key : sprite.frame.name;
+}
+
+export function reconcile(): Record<string, unknown> {
+  const sc = H.sc;
+  if (!sc) return { fail: "no scene" };
+  const board = sc.run.board;
+  const problems: string[] = [];
+  const liveIds = new Set<number>();
+  for (let i = 0; i < board.cells.length; i++) {
+    const cell = board.cells[i];
+    const pos = `${Math.floor(i / board.cols)},${i % board.cols}`;
+    const mapped = sc.at.get(i);
+    if (!cell) {
+      if (mapped !== undefined) problems.push(`${pos}: клетка пуста, at указывает на #${mapped}`);
+      continue;
+    }
+    const frame = expectedFrame(cell);
+    if (!frame) {
+      if (mapped !== undefined) problems.push(`${pos}: фишки на board нет, at указывает на #${mapped}`);
+      continue;
+    }
+    liveIds.add(cell.id);
+    if (mapped !== cell.id) problems.push(`${pos}: at=#${mapped}, board=#${cell.id}`);
+    const sprite = sc.tiles.get(cell.id);
+    if (!sprite || !sprite.active) {
+      problems.push(`${pos}: нет спрайта для #${cell.id} (${cell.kind ?? cell.special})`);
+      continue;
+    }
+    const vis = visName(sprite);
+    if (vis !== frame) problems.push(`${pos}: текстура ${vis} ≠ board ${frame} (${cell.kind ?? cell.special})`);
+  }
+  for (const [id, sprite] of sc.tiles) {
+    if (!liveIds.has(id)) problems.push(`sprite-сирота #${id} (${visName(sprite)}) не на board`);
+  }
+  return { busy: sc.busy, tiles: sc.tiles.size, problemCount: problems.length, problems: problems.slice(0, 12) };
 }
 
 /** Пара соседних обычных фишек без блокеров — туда можно воткнуть спецфишки. */
@@ -432,6 +493,7 @@ const API: Record<string, Task> = {
   hintSwaps: (a) => hintSwaps(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 4)),
   combos: (a) => combos(Number(a[0]), Number(a[1] ?? 7), (a[2] ?? []) as [SpecialKind, SpecialKind][]),
   playout: (a) => playout(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 24)),
+  reconcile: async () => reconcile(),
   stop: async () => stop(),
 };
 

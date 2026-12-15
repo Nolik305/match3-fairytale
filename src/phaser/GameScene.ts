@@ -4,7 +4,7 @@ import { isSolid, isSwappable } from "../game/board";
 import { createRun, hint, objectiveProgress, swap, useBooster } from "../game/engine";
 import { BLOCKER_TEXTURES, COMBO_TITLES, SPECIAL_TEXTURES, TILES } from "../game/constants";
 import type { BoosterKind, Cell, GameEvent, LevelDef, Pos, RunState, SpecialKind, TileKind } from "../game/types";
-import { attachGlow, banner, beamSweep, blast, buildFxAnims, burstFor, charge, flash, FX, FX_SLOW, pop, ring, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
+import { attachGlow, banner, beamSweep, blast, boxZone, buildFxAnims, burstFor, charge, flash, FX, FX_SLOW, lineFlash, pop, ring, rocketHead, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
 import { arcPoint, entryRow, moveMs, pocketAppearMs, SPECIAL_SCALE, swapArc, swapOffset, swapScale, TILE_SCALE } from "./motion";
 import type { Point } from "./motion";
 import { emptyRunStats, type RunStats } from "../meta/quests";
@@ -112,6 +112,10 @@ export class GameScene extends Phaser.Scene {
   private pushKey = -1;
   /** Точка последнего specialFire: фитиль матча расходится от неё волной. */
   private lastBlast: Pos | null = null;
+  /** Клетки, уже снятые со спрайтов в текущем проигрывании хода: второй раз эффект не идёт. */
+  private clearedThisMove = new Set<number>();
+  /** Индексы клеток, которые уже сыпали эффект в этом ходу (в т.ч. ставшие пустыми). */
+  private burstCells = new Set<number>();
   private hints: Phaser.GameObjects.Image[] = [];
   private idle: Phaser.Time.TimerEvent | null = null;
   private dragFrom: Pos | null = null;
@@ -909,6 +913,8 @@ export class GameScene extends Phaser.Scene {
     this.phaseWait = 0;
     this.colSettle.clear();
     this.colBurnt.clear();
+    this.clearedThisMove.clear();
+    this.burstCells.clear();
     let i = 0;
     while (i < events.length) {
       const e = events[i];
@@ -1043,6 +1049,13 @@ export class GameScene extends Phaser.Scene {
           }
           sparkle(this, ...this.xy(e.pos), this.cell * 1.1);
           ring(this, ...this.xy(e.pos), 0xffe9a8, this.cell * 0.8);
+          // Пересечение линий (L/T/крест) помечено второй волной того же тона:
+          // якорь — единственная клетка, которую правила сохраняют, и рождение
+          // спецфишки должно читаться как точка соединения, а не как обычный схиммер.
+          const born = e.special === "prism" || e.special === "star" ? 0xffe9a8
+            : e.special === "super" ? 0xff5fa2
+            : 0x7ad4ff;
+          this.time.delayedCall(160, () => ring(this, ...this.xy(e.pos), born, this.cell * 1.5, 400));
           await this.beat(150 * FX_SLOW);
           break;
         }
@@ -1232,7 +1245,22 @@ export class GameScene extends Phaser.Scene {
   private clearSprite(pos: Pos, kind: TileKind | null, cascade: number, fx = 0): void {
     const i = this.keyOf(pos);
     const id = this.at.get(i);
+    // Одна фишка — один взрыв за ход: перекрывающиеся волны (спецфишка внутри
+    // матча, детонация в каскаде) не должны гасить спрайт и сыпать эффекты дважды.
+    // Без id (клетка уже пуста)/effects нечего дублировать — пропускаем.
     const sprite = id === undefined ? undefined : this.tiles.get(id);
+    if (id !== undefined && sprite) {
+      const dedupeKey = i * 65536 + id;
+      if (this.clearedThisMove.has(dedupeKey)) return;
+      this.clearedThisMove.add(dedupeKey);
+      this.burstCells.add(i);
+    } else if (this.burstCells.has(i)) {
+      // Клетка уже сыпала эффект в этом ходу (волна на уже пустой клетке):
+      // повторный pop — тот самый «повторный эффект на одной клетке».
+      return;
+    } else {
+      this.burstCells.add(i);
+    }
     const [x, y] = this.xy(pos);
     const color = kind ? TILES[kind].glow : 0xffe9a8;
     if (sprite && id !== undefined) {
@@ -1375,46 +1403,80 @@ export class GameScene extends Phaser.Scene {
     if (sprite) charge(this, sprite, chargeMs);
     const fire = (): void => {
       if (sprite) specialVanish(this, sprite, tone, cell);
+      if (e.special === "prism" || e.special === "star") {
+        // Сначала показать, КАКОЙ цвет стирается: каждая фишка цвета вспыхивает
+        // белым по очереди, и только потом начинается взрыв.
+        e.affected.forEach((p, i) => {
+          const id = this.at.get(this.keyOf(p));
+          const sp = id === undefined ? undefined : this.tiles.get(id);
+          if (!sp) return;
+          this.time.delayedCall(i * 26, () => {
+            if (!sp.active) return;
+            sp.setTint(0xffffff);
+            this.time.delayedCall(150, () => sp.active && sp.clearTint());
+          });
+        });
+      }
       switch (e.special) {
         case "rocketH":
           sfx.play("rocket");
-          // Луч не статичная линия, а разгон от фишки к обоим краям: видно,
-          // откуда ракета полетела и какой ряд зацепила.
-          beamSweep(this, { x, y }, { x: this.originX, y }, cell * 0.55);
-          beamSweep(this, { x, y }, { x: this.originX + cols * cell, y }, cell * 0.55);
+          // Полоса ряда остаётся на мгновение: видно, что сгорел именно ряд,
+          // а головы ракет летят к обоим краям — направление читается.
+          lineFlash(this, { x: this.originX, y }, { x: this.originX + cols * cell, y }, tone, cell * 0.92);
+          beamSweep(this, { x, y }, { x: this.originX, y }, cell * 0.75);
+          beamSweep(this, { x, y }, { x: this.originX + cols * cell, y }, cell * 0.75);
+          rocketHead(this, { x, y }, { x: this.originX, y }, tone, cell);
+          rocketHead(this, { x, y }, { x: this.originX + cols * cell, y }, tone, cell);
           break;
         case "rocketV":
           sfx.play("rocket");
-          beamSweep(this, { x, y }, { x, y: this.originY }, cell * 0.55);
-          beamSweep(this, { x, y }, { x, y: this.originY + rows * cell }, cell * 0.55);
+          lineFlash(this, { x, y: this.originY }, { x, y: this.originY + rows * cell }, tone, cell * 0.92);
+          beamSweep(this, { x, y }, { x, y: this.originY }, cell * 0.75);
+          beamSweep(this, { x, y }, { x, y: this.originY + rows * cell }, cell * 0.75);
+          rocketHead(this, { x, y }, { x, y: this.originY }, tone, cell);
+          rocketHead(this, { x, y }, { x, y: this.originY + rows * cell }, tone, cell);
           break;
         case "bomb":
           sfx.play("bomb");
+          // Квадратная рамка совпадает с footprint 3x3: зона взрыва читается
+          // как квадрат, а не как круглый пятно на всю клетку.
+          boxZone(this, x, y, cell * 3, tone);
           blast(this, x, y, cell * 1.5, tone);
           break;
         case "super":
           sfx.play("bomb");
-          beamSweep(this, { x, y }, { x: this.originX, y }, cell * 0.55, tone);
-          beamSweep(this, { x, y }, { x: this.originX + cols * cell, y }, cell * 0.55, tone);
-          beamSweep(this, { x, y }, { x, y: this.originY }, cell * 0.55, tone);
-          beamSweep(this, { x, y }, { x, y: this.originY + rows * cell }, cell * 0.55, tone);
+          lineFlash(this, { x: this.originX, y }, { x: this.originX + cols * cell, y }, tone, cell * 0.8);
+          lineFlash(this, { x, y: this.originY }, { x, y: this.originY + rows * cell }, tone, cell * 0.8);
+          beamSweep(this, { x, y }, { x: this.originX, y }, cell * 0.75, tone);
+          beamSweep(this, { x, y }, { x: this.originX + cols * cell, y }, cell * 0.75, tone);
+          beamSweep(this, { x, y }, { x, y: this.originY }, cell * 0.75, tone);
+          beamSweep(this, { x, y }, { x, y: this.originY + rows * cell }, cell * 0.75, tone);
+          rocketHead(this, { x, y }, { x: this.originX, y }, tone, cell);
+          rocketHead(this, { x, y }, { x: this.originX + cols * cell, y }, tone, cell);
+          rocketHead(this, { x, y }, { x, y: this.originY }, tone, cell);
+          rocketHead(this, { x, y }, { x, y: this.originY + rows * cell }, tone, cell);
           ring(this, x, y, tone, cell * 1.8, 420);
           break;
         case "prism":
         case "star":
           sfx.play("prism");
+          if (e.special === "star") boxZone(this, x, y, cell * 5, tone);
           flash(this, 0xffffff, 0.28);
           ring(this, x, y, tone, cell * 2.6, 520);
           sparks(this, x, y, 0xff5fa2, 14, cell * 1.6);
           break;
       }
-      // Искры над зоной поражения расходятся задержкой по расстоянию от
-      // эпицентра: зона на глазах нарастает, а не мигает целиком.
+      // Зона поражения читается точно: КАЖДАЯ затронутая клетка вспыхивает,
+      // а не случайная доля — игрок должен видеть, что именно зацепил выстрел.
+      // Задержка по расстоянию от эпицентра превращает список в нарастающую
+      // волну; вспышки короче и тише общих эффектов, чтобы не закрывать поле.
       for (const p of e.affected) {
-        if (Math.random() > 0.55) continue;
         const d = Math.abs(p.r - e.pos.r) + Math.abs(p.c - e.pos.c);
         const [px, py] = this.xy(p);
-        this.time.delayedCall(Math.min(420, d * 26), () => sparkle(this, px, py, cell * 0.6));
+        this.time.delayedCall(Math.min(420, d * 26), () => {
+          ring(this, px, py, tone, cell * 0.52, 260);
+          sparkle(this, px, py, cell * 0.55, tone);
+        });
       }
     };
     if (sprite) this.time.delayedCall(chargeMs, fire);
