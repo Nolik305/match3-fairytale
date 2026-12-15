@@ -7,6 +7,6 @@
     "mobile": "index.html"
   },
   "noprompt": true,
-  "update_prod": 0,
+  "update_prod": 1,
   "update_dev": 1
 }
