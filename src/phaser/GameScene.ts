@@ -4,7 +4,10 @@ import { isSolid, isSwappable } from "../game/board";
 import { createRun, hint, objectiveProgress, swap, useBooster } from "../game/engine";
 import { BLOCKER_TEXTURES, COMBO_TITLES, SPECIAL_TEXTURES, TILES } from "../game/constants";
 import type { BoosterKind, Cell, GameEvent, LevelDef, Pos, RunState, SpecialKind, TileKind } from "../game/types";
+import type { ResumeSnapshot, RunInput } from "../game/resume";
+import { FTUE_KEY } from "../game/resume";
 import { attachGlow, banner, beamSweep, blast, boxZone, buildFxAnims, burstFor, charge, flash, FX, FX_SLOW, lineFlash, pop, ring, rocketHead, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
+import { computeLayout } from "./layout";
 import { arcPoint, entryRow, moveMs, pocketAppearMs, SPECIAL_SCALE, swapArc, swapOffset, swapScale, TILE_SCALE } from "./motion";
 import type { Point } from "./motion";
 import { emptyRunStats, type RunStats } from "../meta/quests";
@@ -32,6 +35,10 @@ export interface GameData {
   level: LevelDef;
   pre?: SpecialKind[];
   seed?: number;
+  /** Недоигранный забег: сид + лог вводов проигрываются молча до первого кадра. */
+  resume?: ResumeSnapshot;
+  /** Первый уровень первого запуска: показываем один обязательный своп-подсказку. */
+  ftue?: boolean;
   onHud?: (hud: Hud) => void;
   onFinish?: (result: RunFinished) => void;
   /** Сцена тратит бустер из инвентаря только когда ход действительно удался. */
@@ -117,6 +124,12 @@ export class GameScene extends Phaser.Scene {
   /** Индексы клеток, которые уже сыпали эффект в этом ходу (в т.ч. ставшие пустыми). */
   private burstCells = new Set<number>();
   private hints: Phaser.GameObjects.Image[] = [];
+  /** Действия игрока в забеге: ими же воспроизводится поле при возобновлении. */
+  private inputs: RunInput[] = [];
+  /** Пока не null — обучение: принимаем только этот своп, поле показывает его без паузы. */
+  private ftuePair: [Pos, Pos] | null = null;
+  private runSeed = Number.NaN;
+  private runPre?: SpecialKind[];
   private idle: Phaser.Time.TimerEvent | null = null;
   private dragFrom: Pos | null = null;
   private pending: BoosterKind | null = null;
@@ -163,7 +176,11 @@ export class GameScene extends Phaser.Scene {
     // полей, поэтому состояние прошлого забега (замок ввода, очередь влёта,
     // картирование клеток) сбрасываем явно — иначе после победы поле встаёт.
     this.resetRunState();
-    this.run = createRun(level, { pre: this.cb.pre, seed: this.cb.seed });
+    const resume = this.cb.resume;
+    this.runSeed = resume?.seed ?? this.cb.seed ?? Number.NaN;
+    this.runPre = resume ? resume.pre : this.cb.pre;
+    this.run = createRun(level, { pre: this.runPre, seed: Number.isFinite(this.runSeed) ? this.runSeed : undefined });
+    if (resume) this.replayInputs(resume.inputs);
     const cols = level.cols;
     const rows = level.rows;
     this.measure();
@@ -176,6 +193,7 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerup", this.onUp, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
     this.events.once("shutdown", () => this.teardown());
+    if (this.cb.ftue) this.ftuePair = hint(this.run);
     this.armIdle();
     this.emitHud();
   }
@@ -188,11 +206,12 @@ export class GameScene extends Phaser.Scene {
   private measure(): void {
     const cols = this.run.board.cols;
     const rows = this.run.board.rows;
-    this.w = Math.max(cols * 28, Math.floor(this.scale.width) || 560);
-    this.h = Math.max(rows * 28, Math.floor(this.scale.height) || 660);
-    this.cell = Math.floor(Math.min((this.w - PAD * 2) / cols, (this.h - PAD * 2) / rows));
-    this.originX = (this.w - this.cell * cols) / 2;
-    this.originY = (this.h - this.cell * rows) / 2;
+    const lay = computeLayout(rows, cols, Math.floor(this.scale.width), Math.floor(this.scale.height), PAD);
+    this.w = lay.w;
+    this.h = lay.h;
+    this.cell = lay.cell;
+    this.originX = lay.originX;
+    this.originY = lay.originY;
     this.cameras.main.setSize(this.w, this.h);
   }
 
@@ -209,6 +228,8 @@ export class GameScene extends Phaser.Scene {
 
   private resetRunState(): void {
     this.qstats = emptyRunStats();
+    this.inputs = [];
+    this.ftuePair = null;
     this.busy = false;
     this.ended = false;
     this.selection = null;
@@ -719,11 +740,11 @@ export class GameScene extends Phaser.Scene {
     this.hints = [];
   }
 
-  /** Бездействия хватит на подсказку: 7 секунд — и поле само показывает ход. */
+  /** Бездействия хватит на подсказку: 7 секунд — и поле само показывает ход. На обучении — сразу. */
   private armIdle(): void {
     this.clearHints();
     this.idle?.remove();
-    this.idle = this.time.delayedCall(7000, () => this.showHint());
+    this.idle = this.time.delayedCall(this.ftuePair ? 400 : 7000, () => this.showHint());
   }
 
   private showHint(): void {
@@ -770,6 +791,7 @@ export class GameScene extends Phaser.Scene {
     this.run.events.length = 0;
     const ok = useBooster(this.run, kind, pos, second);
     if (ok) {
+      this.inputs.push({ t: "booster", kind, pos, second });
       this.cb.onBooster?.(kind);
       await this.replay(this.run.events);
     } else {
@@ -783,11 +805,29 @@ export class GameScene extends Phaser.Scene {
 
   private async attemptSwap(a: Pos, b: Pos): Promise<void> {
     if (this.busy) return;
+    if (this.ftuePair) {
+      const [p, q] = this.ftuePair;
+      const same = (p.r === a.r && p.c === a.c && q.r === b.r && q.c === b.c) || (q.r === a.r && q.c === a.c && p.r === b.r && p.c === b.c);
+      if (!same) {
+        this.armIdle();
+        return;
+      }
+    }
     this.busy = true;
     this.clearHints();
     this.run.events.length = 0;
     swap(this.run, a, b);
+    this.inputs.push({ t: "swap", a, b });
     await this.replay(this.run.events);
+    if (this.ftuePair) {
+      this.ftuePair = null;
+      try {
+        localStorage.setItem(FTUE_KEY, "1");
+      } catch {
+        /* приватный режим: обучение просто повторится */
+      }
+      banner(this, "Отлично!", 0x46d6a8);
+    }
     this.busy = false;
     this.afterMove();
   }
@@ -1542,6 +1582,7 @@ export class GameScene extends Phaser.Scene {
   /** React говорит, что игрок докупил ходы сверх бюджета: забег продолжается. */
   addMoves(n: number): void {
     this.run.movesLeft += n;
+    this.inputs.push({ t: "moves", n });
     if (this.run.status === "lost") {
       this.run.status = "playing";
       this.ended = false;
@@ -1549,5 +1590,22 @@ export class GameScene extends Phaser.Scene {
     }
     this.emitHud();
     banner(this, `+${n} ходов`, 0x46d6a8);
+  }
+
+  /** Молчаливый прогон сохранённых вводов: поле встаёт на момент выхода без единой анимации. */
+  private replayInputs(list: RunInput[]): void {
+    for (const it of list) {
+      if (it.t === "swap") swap(this.run, it.a, it.b);
+      else if (it.t === "booster") useBooster(this.run, it.kind, it.pos, it.second);
+      else this.run.movesLeft += it.n;
+      this.run.events.length = 0;
+    }
+    this.inputs = list.slice();
+  }
+
+  /** Снимок «продолжить забег»: null — если ходить ещё нечем (нет ходов или конец). */
+  snapshot(): ResumeSnapshot | null {
+    if (!this.inputs.length || this.run.status !== "playing" || !Number.isFinite(this.runSeed)) return null;
+    return { seed: this.runSeed, pre: this.runPre, inputs: this.inputs.slice() };
   }
 }

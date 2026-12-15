@@ -290,7 +290,17 @@ function resolveOnce(state: RunState, preferred: readonly Pos[] | null): Resolve
   for (const g of groups) {
     const special = shapeForGroup(g);
     if (!special) continue;
-    anchors.set(keyOf(board, specialAnchor(g, preferred)), { special, group: g });
+    let k = keyOf(board, specialAnchor(g, preferred));
+    // Якоря разных групп не имеют права совпадать: пересечение — только общие
+    // клетки union-find, поэтому у победившего пересечения якорь гарантированно
+    // свой. Если же резервная клетка соседа всё-таки попала в нашу группу, берём
+    // другую свободную клетку своей группы, а не перезаписываем занятый якорь.
+    if (anchors.has(k)) {
+      const alt = g.cells.find((p) => !anchors.has(keyOf(board, p)));
+      if (!alt) continue;
+      k = keyOf(board, alt);
+    }
+    anchors.set(k, { special, group: g });
   }
 
   const toClear = new Set<number>();

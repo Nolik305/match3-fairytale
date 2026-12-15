@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createRun, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle } from "./engine";
 import { createBoard, findMatches, hasPossibleMove, isSolid, isSwappable, at } from "./board";
-import { shapeForGroup, comboOf, blastOf } from "./specials";
+import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
 import { mulberry32 } from "./rng";
+import type { RunInput } from "./resume";
 import { LEVELS } from "./levels";
 import type { Board, LevelDef, Pos, RunState, SpecialKind, TileKind } from "./types";
 
@@ -1265,5 +1266,322 @@ describe("свап спецфишки с обычной фишкой запус�
     const { run, a, b } = cleanPair();
     expect(swap(run, a, b)).toBe(false);
     expect(run.events.some((e) => e.t === "swapBack")).toBe(true);
+  });
+});
+
+describe("аудит поля: размеры, якоря, 5+", () => {
+  function assertIntact(run: RunState, note: string): void {
+    const b = run.board;
+    expect(b.rows, `${note}: rows`).toBe(run.level.rows);
+    expect(b.cols, `${note}: cols`).toBe(run.level.cols);
+    const ids = new Set<number>();
+    for (let i = 0; i < b.cells.length; i++) {
+      const cell = b.cells[i];
+      expect(cell, `${note}: дыра в клетке ${i}`).not.toBeNull();
+      if (!cell) continue;
+      expect(ids.has(cell.id), `${note}: фишка ${cell.id} в двух клетках`).toBe(false);
+      ids.add(cell.id);
+      if (!isSolid(cell)) expect(cell.kind, `${note}: клетка ${i} без цвета`).not.toBeNull();
+    }
+  }
+
+  it("полная линия шести: виток сносит все клетки, кроме якоря-призмы", () => {
+    const run = createRun(levelOf(7, 7), { seed: 31 });
+    // Ряд шести готов на поле заранее; своп добирает тройку «c» — на витке
+    // срабатывают обе группы, большая обязана отдать призму в свою клетку.
+    run.board = boardOf(
+      paint(base(7, 7), [
+        [4, 0, "w"], [4, 1, "w"], [4, 2, "w"], [4, 3, "w"], [4, 4, "w"], [4, 5, "w"],
+        [5, 1, "c"], [5, 2, "m"], [5, 3, "c"], [6, 2, "c"],
+      ]),
+    );
+    expect(findMatches(run.board).some((g) => g.cells.length === 6)).toBe(true);
+    expect(swap(run, { r: 6, c: 2 }, { r: 5, c: 2 })).toBe(true);
+    const made = run.events.filter((e) => e.t === "specialCreated");
+    expect(made).toHaveLength(1);
+    expect(made[0].t === "specialCreated" && made[0].special).toBe("prism");
+    const anchor = made[0].t === "specialCreated" ? made[0].pos : null;
+    // Якорь — клетка самой линии: при равных расстояниях берётся первая из двух
+    // центральных, важна принадлежность группе, а не выбор чётности.
+    expect(anchor).not.toBeNull();
+    expect(anchor!.r).toBe(4);
+    expect(anchor!.c).toBeGreaterThanOrEqual(0);
+    expect(anchor!.c).toBeLessThan(6);
+    const cleared = clearedPositions(run);
+    for (let c = 0; c < 6; c++) {
+      if (anchor && anchor.r === 4 && anchor.c === c) continue;
+      expect(cleared.has(4 * 7 + c), `клетка 4:${c} не снесена`).toBe(true);
+    }
+    assertIntact(run, "после линии шести");
+  });
+
+  it("полная линия десяти на 10×10: призма внутри строки, девять клеток снесены", () => {
+    const run = createRun(levelOf(10, 10), { seed: 32 });
+    const cells: [number, number, string][] = [];
+    for (let c = 0; c < 10; c++) cells.push([4, c, "w"]);
+    cells.push([5, 1, "c"], [5, 2, "m"], [5, 3, "c"], [6, 2, "c"]);
+    run.board = boardOf(paint(base(10, 10), cells));
+    const groups = findMatches(run.board);
+    expect(groups.some((g) => g.cells.length === 10)).toBe(true);
+    expect(swap(run, { r: 6, c: 2 }, { r: 5, c: 2 })).toBe(true);
+    const made = run.events.filter((e) => e.t === "specialCreated");
+    expect(made).toHaveLength(1);
+    const e = made[0];
+    expect(e && e.t === "specialCreated" && e.special).toBe("prism");
+    // Якорь — клетка самой линии (округлённое средоточие), не соседняя строка.
+    expect(e && e.t === "specialCreated" && e.pos.r).toBe(4);
+    expect(e && e.t === "specialCreated" && e.pos.c >= 0 && e.pos.c < 10).toBe(true);
+    const anchorKey = e && e.t === "specialCreated" ? e.pos.r * 10 + e.pos.c : -1;
+    const cleared = clearedPositions(run);
+    for (let c = 0; c < 10; c++) {
+      if (4 * 10 + c === anchorKey) {
+        expect(cleared.has(anchorKey), "якорь не должен сноситься").toBe(false);
+        continue;
+      }
+      expect(cleared.has(4 * 10 + c), `клетка 4:${c} не снесена`).toBe(true);
+    }
+    assertIntact(run, "после линии десяти");
+  });
+
+  it("пересекающиеся 5+5: одна группа, один спец, ни одной клетки дважды", () => {
+    const run = createRun(levelOf(7, 7), { seed: 33 });
+    run.board = boardOf(
+      paint(base(7, 7), [
+        [1, 3, "w"], [2, 3, "w"], [3, 1, "w"], [3, 2, "w"], [3, 4, "w"], [3, 5, "w"], [4, 3, "w"],
+      ]),
+    );
+    expect(findMatches(run.board)).toHaveLength(0);
+    expect(swap(run, { r: 4, c: 3 }, { r: 3, c: 3 })).toBe(true);
+    const made = run.events.filter((e) => e.t === "specialCreated");
+    expect(made, "спецфишка должна быть одна").toHaveLength(1);
+    expect(made[0].t === "specialCreated" && made[0].special).toBe("prism");
+    const cleared = clearedPositions(run);
+    for (const [r, c] of [[1, 3], [2, 3], [3, 1], [3, 2], [3, 4], [3, 5]]) {
+      expect(cleared.has(r * 7 + c), `луч ${r}:${c} не снесён`).toBe(true);
+    }
+    expect(cleared.has(3 * 7 + 3), "пересечение-якорь не сносится").toBe(false);
+    assertIntact(run, "после креста 5+5");
+  });
+
+  it("два независимых матча одного хода рождают две спецфишки в своих якорях", () => {
+    const run = createRun(levelOf(5, 5), { seed: 34 });
+    run.board = shapeBoard([
+      [2, 0, "w"], [2, 1, "w"], [2, 3, "w"], [2, 2, "c"],
+      [3, 0, "c"], [3, 1, "c"], [3, 3, "c"], [3, 2, "w"],
+    ]);
+    expect(findMatches(run.board)).toHaveLength(0);
+    expect(swap(run, { r: 2, c: 2 }, { r: 3, c: 2 })).toBe(true);
+    const made = run.events.filter((e) => e.t === "specialCreated");
+    expect(made).toHaveLength(2);
+    expect(at(run.board, 2, 2)?.special).toBe("rocketH");
+    expect(at(run.board, 3, 2)?.special).toBe("rocketH");
+    assertIntact(run, "после двух групп");
+  });
+
+  it("якорь любой формы лежит в клетках группы", () => {
+    const boards = [
+      // Блок 3×3: якорь — пересечение, но обязан остаться внутри блока.
+      boardOf(paint(base(5, 5), [[1, 1, "c"], [1, 2, "c"], [1, 3, "c"], [2, 1, "c"], [2, 2, "c"], [2, 3, "c"], [3, 1, "c"], [3, 2, "c"], [3, 3, "c"]])),
+      // Змейка из квадратов 2×2: форма без пересечения, якорь — из округлённого центра.
+      boardOf(paint(base(5, 5), [[0, 0, "c"], [0, 1, "c"], [1, 0, "c"], [1, 1, "c"], [1, 1, "c"], [1, 2, "c"], [2, 1, "c"], [2, 2, "c"], [2, 2, "c"], [2, 3, "c"], [3, 2, "c"], [3, 3, "c"]])),
+      // L из пяти: горизонталь и вертикаль через угол.
+      boardOf(paint(base(5, 5), [[0, 0, "c"], [0, 1, "c"], [0, 2, "c"], [1, 2, "c"], [2, 2, "c"]])),
+      // Линия шести: якорь — средоточие внутри линии.
+      boardOf(paint(base(7, 7), [[3, 0, "c"], [3, 1, "c"], [3, 2, "c"], [3, 3, "c"], [3, 4, "c"], [3, 5, "c"]])),
+    ];
+    for (const board of boards) {
+      for (const g of findMatches(board)) {
+        if (!shapeForGroup(g)) continue;
+        const a = specialAnchor(g, null);
+        expect(g.cells.some((p) => p.r === a.r && p.c === a.c), `якорь ${a.r}:${a.c} вне группы`).toBe(true);
+      }
+    }
+  });
+
+  it("переход 7×7 → 10×10 → 7×7: конфиг поля — единственный источник размера", () => {
+    const small = LEVELS.find((l) => l.id === 2)!;
+    const big = LEVELS.find((l) => l.id === 24)!;
+    expect([small.rows, small.cols]).toEqual([7, 7]);
+    expect([big.rows, big.cols]).toEqual([10, 10]);
+    for (const level of [small, big, small]) {
+      const run = createRun(level, { seed: 777 });
+      expect(run.board.rows).toBe(level.rows);
+      expect(run.board.cols).toBe(level.cols);
+      assertIntact(run, `старт уровня ${level.id}`);
+      let guard = 6;
+      while (run.status === "playing" && guard-- > 0) {
+        const pair = hint(run);
+        if (!pair) break;
+        swap(run, pair[0], pair[1]);
+        assertIntact(run, `уровень ${level.id}, ход ${6 - guard}`);
+      }
+    }
+  });
+
+  it("каскады на 10×10 не плодят дыр и дублей", () => {
+    const level = LEVELS.find((l) => l.id === 24)!;
+    let sawCascade = 0;
+    for (const seed of [41, 42, 43]) {
+      const run = createRun(level, { seed });
+      let guard = level.moves;
+      while (run.status === "playing" && guard-- > 0) {
+        const pair = hint(run);
+        if (!pair) break;
+        swap(run, pair[0], pair[1]);
+        if (run.cascade >= 3) sawCascade++;
+        assertIntact(run, `уровень 24, seed ${seed}, ход ${level.moves - guard}`);
+      }
+    }
+    expect(sawCascade, "на 10×10 ни разу не случилось каскада глубже двух").toBeGreaterThan(0);
+  });
+});
+
+describe("объединение совпадений: короткий хвост не матч", () => {
+  /**
+   * «Вертикаль 2» считается с общей клеткой пересечения: угол + одна фишка
+   * ниже — не матч, даже если угол уже входит в горизонтальную тройку.
+   * Фигуры красим rose/wand: фон base() берёт только a,c,m,k,p, так что
+   * ничего лишнего к форме не приклеивается.
+   */
+  function matchedKeys(board: Board): Set<number> {
+    const out = new Set<number>();
+    for (const g of findMatches(board)) for (const p of g.cells) out.add(p.r * board.cols + p.c);
+    return out;
+  }
+  const keys = (cells: [number, number][]) => new Set(cells.map(([r, c]) => r * 5 + c));
+
+  it("A: горизонталь 3 + вертикаль 2 → сгорают только 3 фишки", () => {
+    const b = shapeBoard([
+      [2, 1, "r"], [2, 2, "r"], [2, 3, "r"], // горизонталь
+      [3, 1, "r"], // вертикаль через угол: всего 2 фишки
+    ]);
+    expect(matchedKeys(b)).toEqual(keys([[2, 1], [2, 2], [2, 3]]));
+  });
+
+  it("B: горизонталь 2 + вертикаль 3 → сгорают только 3 фишки", () => {
+    const b = shapeBoard([
+      [0, 2, "r"], [1, 2, "r"], [2, 2, "r"], // вертикаль
+      [1, 3, "r"], // горизонталь через угол: всего 2 фишки
+    ]);
+    expect(matchedKeys(b)).toEqual(keys([[0, 2], [1, 2], [2, 2]]));
+  });
+
+  it("C: горизонталь 3 + вертикаль 3 с пересечением → 5 уникальных фишек", () => {
+    const b = shapeBoard([
+      [2, 1, "r"], [2, 2, "r"], [2, 3, "r"],
+      [0, 2, "r"], [1, 2, "r"],
+    ]);
+    const m = matchedKeys(b);
+    expect(m).toEqual(keys([[2, 1], [2, 2], [2, 3], [0, 2], [1, 2]]));
+    expect(m.size).toBe(5);
+  });
+
+  it("D: горизонталь 4 + вертикаль 2 → сгорают только 4 фишки", () => {
+    const b = shapeBoard([
+      [2, 0, "r"], [2, 1, "r"], [2, 2, "r"], [2, 3, "r"],
+      [3, 0, "r"],
+    ]);
+    expect(matchedKeys(b)).toEqual(keys([[2, 0], [2, 1], [2, 2], [2, 3]]));
+  });
+
+  it("E: горизонталь 2 + вертикаль 4 → сгорают только 4 фишки", () => {
+    const b = shapeBoard([
+      [0, 1, "r"], [1, 1, "r"], [2, 1, "r"], [3, 1, "r"],
+      [0, 2, "r"],
+    ]);
+    expect(matchedKeys(b)).toEqual(keys([[0, 1], [1, 1], [2, 1], [3, 1]]));
+  });
+
+  it("F: горизонталь 2 + вертикаль 2 → матча нет", () => {
+    const b = shapeBoard([
+      [1, 1, "r"], [1, 2, "r"],
+      [2, 1, "r"],
+    ]);
+    expect(findMatches(b)).toHaveLength(0);
+  });
+
+  it("G: две линии ≥3 с двумя пересечениями → одно объединение без дублей", () => {
+    const b = shapeBoard([
+      [2, 0, "r"], [2, 1, "r"], [2, 2, "r"], [2, 3, "r"], // H4
+      [0, 2, "r"], [1, 2, "r"], // V3 через (2,2)
+      [0, 3, "r"], [1, 3, "r"], // V3 через (2,3)
+    ]);
+    const groups = findMatches(b);
+    const m = matchedKeys(b);
+    expect(m).toEqual(keys([[2, 0], [2, 1], [2, 2], [2, 3], [0, 2], [1, 2], [0, 3], [1, 3]]));
+    expect(m.size).toBe(8);
+    // Клеток в группах не больше уникального множества: дублей нет.
+    expect(groups.reduce((n, g) => n + g.cells.length, 0)).toBe(8);
+  });
+
+  it("H: две независимые тройки рядом обнаруживаются обе", () => {
+    const b = shapeBoard([
+      [1, 0, "r"], [1, 1, "r"], [1, 2, "r"],
+      [3, 0, "w"], [3, 1, "w"], [3, 2, "w"],
+    ]);
+    const groups = findMatches(b);
+    expect(groups).toHaveLength(2);
+    expect(groups.reduce((n, g) => n + g.cells.length, 0)).toBe(6);
+  });
+
+  it("A-end-to-end: своп, собравший H3 с хвостом V2, сносит ровно 3 фишки", () => {
+    const run = createRun(levelOf(5, 5), { seed: 3 });
+    // Детерминированное поле: фон + форма, где угол ещё не на месте.
+    const rows = paint(base(5, 5), [
+      [2, 2, "r"], [2, 3, "r"], [3, 1, "r"], // пара и хвост ждут угол
+      [1, 1, "r"], // эта фишка поедает на место угла свопом
+      [2, 1, "m"],
+    ]);
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) {
+        const cell = run.board.cells[r * 5 + c]!;
+        cell.kind = LETTER[rows[r][c]];
+        cell.special = null;
+        cell.blocker = null;
+      }
+    }
+    swap(run, { r: 1, c: 1 }, { r: 2, c: 1 });
+    expect(clearedPositions(run)).toEqual(keys([[2, 1], [2, 2], [2, 3]]));
+  });
+});
+
+describe("возобновление забега: реплей по логу вводов", () => {
+  it("тот же сид + те же вводы дают то же поле, счёт и остаток ходов", () => {
+    const level = LEVELS[7];
+    const run = createRun(level, { seed: 42, pre: ["rocketH"] });
+    const inputs: RunInput[] = [];
+    for (let i = 0; i < 12 && run.status === "playing"; i++) {
+      if (i === 3) {
+        const idx = run.board.cells.findIndex((c) => isSwappable(c));
+        const pos: Pos = { r: Math.floor(idx / level.cols), c: idx % level.cols };
+        if (useBooster(run, "hammer", pos)) inputs.push({ t: "booster", kind: "hammer", pos });
+      }
+      const pair = hint(run);
+      if (!pair) break;
+      swap(run, pair[0], pair[1]);
+      inputs.push({ t: "swap", a: pair[0], b: pair[1] });
+    }
+    expect(inputs.length).toBeGreaterThan(5);
+    expect(run.status).toBe("playing");
+
+    const digest = (r: RunState) =>
+      JSON.stringify({
+        cells: r.board.cells,
+        score: r.score,
+        movesLeft: r.movesLeft,
+        status: r.status,
+        stars: r.stars,
+        objectives: r.objectives,
+      });
+    const before = digest(run);
+
+    const fresh = createRun(level, { seed: 42, pre: ["rocketH"] });
+    for (const it of inputs) {
+      if (it.t === "swap") swap(fresh, it.a, it.b);
+      else if (it.t === "booster") useBooster(fresh, it.kind, it.pos, it.second);
+      else fresh.movesLeft += it.n;
+      fresh.events.length = 0;
+    }
+    expect(digest(fresh)).toBe(before);
   });
 });

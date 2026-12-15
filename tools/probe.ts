@@ -14,11 +14,12 @@
  */
 
 import Phaser from "phaser";
-import { hint } from "../src/game/engine";
+import { createRun, hint, swap } from "../src/game/engine";
 import { getLevel } from "../src/game/levels";
 import { SPECIAL_TEXTURES, TILES } from "../src/game/constants";
 import { BootScene } from "../src/phaser/BootScene";
 import { GameScene } from "../src/phaser/GameScene";
+import type { ResumeSnapshot } from "../src/game/resume";
 import type { Cell, Pos, RunState, SpecialKind } from "../src/game/types";
 
 /** Приватные поля сцены, которые нужны рулю: только чтение плюс вход в свап. */
@@ -35,6 +36,13 @@ interface BoardScene {
   attemptSwap(a: Pos, b: Pos): Promise<void>;
   time: { now: number };
   tweens: { time: number; getDelta(): number; getTweensOf(target: unknown): unknown[] };
+}
+
+/** Внутренности GameScene, нужные проверкам FTUE и возобновления. */
+interface SceneInternals extends BoardScene {
+  ftuePair: [Pos, Pos] | null;
+  inputs: unknown[];
+  snapshot(): ResumeSnapshot | null;
 }
 
 interface Hit {
@@ -195,7 +203,7 @@ function drive(): void {
   };
 }
 
-export async function boot(levelId: number, seed = 7): Promise<unknown> {
+export async function boot(levelId: number, seed = 7, opts: { ftue?: boolean; resume?: ResumeSnapshot | null } = {}): Promise<unknown> {
   const level = getLevel(levelId);
   if (!level) return { fail: `no level ${levelId}` };
   let host = document.getElementById("probe-host");
@@ -229,6 +237,8 @@ export async function boot(levelId: number, seed = 7): Promise<unknown> {
     level,
     pre: [] as SpecialKind[],
     seed,
+    ftue: opts.ftue,
+    resume: opts.resume ?? null,
     onHud: () => {},
     onFinish: () => {},
     onBooster: () => {},
@@ -474,6 +484,168 @@ export function clock(): Record<string, number> {
   return sc ? { vt: Math.round(H.vt), clock: Math.round(sc.time.now), tween: Math.round(sc.tweenClock()) } : {};
 }
 
+/**
+ * Геометрия поля: сетка обязана помещаться в холст, фишки — быть не крупнее
+ * клетки, в at — ровно одна фишка на клетку. Инструмент проблем №1 и №5.
+ */
+export function geom(): Record<string, unknown> {
+  const sc = H.sc;
+  if (!sc) return { fail: "no scene" };
+  const g = H.g;
+  if (!g) return { fail: "no game" };
+  const sw = Math.floor(g.scale.width);
+  const sh = Math.floor(g.scale.height);
+  const board = sc.run.board;
+  const cell = sc.cell;
+  const problems: string[] = [];
+  if (cell * board.cols > sw) problems.push(`сетка шире холста: ${cell * board.cols} > ${sw}`);
+  if (cell * board.rows > sh) problems.push(`сетка выше холста: ${cell * board.rows} > ${sh}`);
+  const scAny = sc as unknown as { cellSprites: unknown[] };
+  if (scAny.cellSprites.length !== board.rows * board.cols) {
+    problems.push(`клеток нарисовано ${scAny.cellSprites.length}, должно ${board.rows * board.cols}`);
+  }
+  let outside = 0;
+  let wrongSize = 0;
+  sc.tiles.forEach((sp) => {
+    if (!sp.active) return;
+    if (sp.x - sp.displayWidth / 2 < -1 || sp.x + sp.displayWidth / 2 > sw + 1 || sp.y - sp.displayHeight / 2 < -1 || sp.y + sp.displayHeight / 2 > sh + 1) outside++;
+    if (sp.displayWidth > cell * 1.15) wrongSize++;
+  });
+  if (outside) problems.push(`${outside} спрайтов за краем холста`);
+  if (wrongSize) problems.push(`${wrongSize} спрайтов крупнее клетки`);
+  const ids = new Set<number>();
+  let dup = 0;
+  for (let i = 0; i < board.cells.length; i++) {
+    const id = sc.at.get(i);
+    if (id === undefined) continue;
+    if (ids.has(id)) dup++;
+    ids.add(id);
+  }
+  if (dup) problems.push(`дубли фишек в at: ${dup}`);
+  return {
+    rows: board.rows,
+    cols: board.cols,
+    canvas: [sw, sh],
+    cell,
+    origin: [Math.round(sc.originX), Math.round(sc.originY)],
+    gridPx: [cell * board.cols, cell * board.rows],
+    tiles: sc.tiles.size,
+    problems,
+  };
+}
+
+/** Снимок позиции для сверки оригинального забега и реплея. */
+function digest(run: RunState): string[] {
+  const cells = run.board.cells.map((c) => (c ? `${c.id}:${c.kind ?? "-"}${c.special ? "+" + c.special : ""}${c.blocker ? "!" + c.blocker : ""}` : "·"));
+  return [...cells, `s${run.score}`, `m${run.movesLeft}`, run.status, `st${run.stars}`];
+}
+
+function samePair(a: [Pos, Pos], b: Pos, c: Pos): boolean {
+  return (a[0].r === b.r && a[0].c === b.c && a[1].r === c.r && a[1].c === c.c) || (a[0].r === c.r && a[0].c === c.c && a[1].r === b.r && a[1].c === b.c);
+}
+
+/**
+ * FTUE на живом движке: чужой валидный своп гейт отбивает, показанный —
+ * принимает, лог ввода и флаг в localStorage проставляются.
+ */
+export async function ftueTest(levelId = 1, seed = 7): Promise<unknown> {
+  let prevFlag: string | null = null;
+  try {
+    prevFlag = localStorage.getItem("skaz:ftue:v1");
+    localStorage.removeItem("skaz:ftue:v1");
+  } catch {
+    /* приватный режим */
+  }
+  const b = (await boot(levelId, seed, { ftue: true })) as Record<string, unknown>;
+  if (b.fail) return b;
+  const sc = H.sc as unknown as SceneInternals;
+  const pair = sc.ftuePair;
+  if (!pair) return { fail: "ftuePair not set" };
+  const level = getLevel(levelId)!;
+  const before = sc.run.movesLeft;
+  // Заранее найти валидный своп НЕ из подсказки: на близнеце того же сидa.
+  let wrong: [Pos, Pos] | null = null;
+  const board = sc.run.board;
+  search: for (let r = 0; r < board.rows; r++) {
+    for (let c = 0; c < board.cols; c++) {
+      for (const d of [
+        [0, 1],
+        [1, 0],
+      ]) {
+        const a = { r, c };
+        const z = { r: r + d[0], c: c + d[1] };
+        if (z.r >= board.rows || z.c >= board.cols) continue;
+        const twin = createRun(level, { seed });
+        if (swap(twin, a, z) && !samePair(pair, a, z)) {
+          wrong = [a, z];
+          break search;
+        }
+      }
+    }
+  }
+  if (!wrong) return { fail: "no alternative valid swap" };
+  await sc.attemptSwap(wrong[0], wrong[1]);
+  pump(4);
+  await tick();
+  const rejected = sc.run.movesLeft === before && !!sc.ftuePair;
+  const wrongApplied = digest(sc.run).slice(0, board.cells.length).join() !== digest(createRun(level, { seed })).slice(0, board.cells.length).join();
+  let done = false;
+  void sc.attemptSwap(pair[0], pair[1]).then(() => {
+    done = true;
+  });
+  const ok = await settle(() => done, 6000);
+  let flag: unknown = "no-access";
+  try {
+    flag = localStorage.getItem("skaz:ftue:v1");
+    if (prevFlag !== null) localStorage.setItem("skaz:ftue:v1", prevFlag);
+    else localStorage.removeItem("skaz:ftue:v1");
+  } catch {
+    /* нет доступа */
+  }
+  return {
+    levelId,
+    seed,
+    rejected,
+    wrongApplied,
+    accepted: ok && sc.run.movesLeft === before - 1,
+    pairCleared: !sc.ftuePair,
+    flag,
+    inputs: sc.inputs.length,
+  };
+}
+
+/**
+ * Возобновление на живом движке: забег, снимок, новый инстанс с реплеем —
+ * поле, счёт и ходы обязаны совпасть клетка в клетку.
+ */
+export async function resumeTest(levelId = 5, seed = 9, moves = 3): Promise<unknown> {
+  const b = (await boot(levelId, seed)) as Record<string, unknown>;
+  if (b.fail) return b;
+  const sc = H.sc as unknown as SceneInternals;
+  for (let k = 0; k < moves; k++) {
+    if (sc.run.status !== "playing") break;
+    const pr = hint(sc.run);
+    if (!pr) break;
+    let done = false;
+    void sc.attemptSwap(pr[0], pr[1]).then(() => {
+      done = true;
+    });
+    if (!(await settle(() => done, 6000))) return { fail: `move ${k + 1} hung` };
+    pump(2);
+    await tick();
+  }
+  const snap = sc.snapshot();
+  if (!snap) return { fail: "snapshot null" };
+  const dA = digest(sc.run);
+  const b2 = (await boot(levelId, seed, { resume: snap })) as Record<string, unknown>;
+  if (b2.fail) return { fail: `second boot: ${b2.fail}` };
+  const scB = H.sc as unknown as SceneInternals;
+  const dB = digest(scB.run);
+  const diffs: string[] = [];
+  for (let i = 0; i < Math.max(dA.length, dB.length); i++) if (dA[i] !== dB[i]) diffs.push(`${i}: ${dA[i]} ≠ ${dB[i]}`);
+  return { levelId, seed, inputs: snap.inputs.length, same: diffs.length === 0, diffs: diffs.slice(0, 6), replayedInputs: scB.inputs.length };
+}
+
 export function stop(): string {
   if (H.g) H.g.destroy(true);
   H.g = null;
@@ -493,7 +665,10 @@ const API: Record<string, Task> = {
   hintSwaps: (a) => hintSwaps(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 4)),
   combos: (a) => combos(Number(a[0]), Number(a[1] ?? 7), (a[2] ?? []) as [SpecialKind, SpecialKind][]),
   playout: (a) => playout(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 24)),
+  ftueTest: (a) => ftueTest(Number(a[0] ?? 1), Number(a[1] ?? 7)),
+  resumeTest: (a) => resumeTest(Number(a[0] ?? 5), Number(a[1] ?? 9), Number(a[2] ?? 3)),
   reconcile: async () => reconcile(),
+  geom: async () => geom(),
   stop: async () => stop(),
 };
 

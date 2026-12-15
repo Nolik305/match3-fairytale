@@ -2,12 +2,14 @@ import { useEffect, useRef } from "react";
 import Phaser from "phaser";
 import { BootScene } from "../phaser/BootScene";
 import { GameScene, type Hud, type RunFinished } from "../phaser/GameScene";
+import type { ResumeSnapshot } from "../game/resume";
 import type { BoosterKind, LevelDef, SpecialKind } from "../game/types";
 
 export interface BoardHandle {
   setBooster: (kind: BoosterKind) => void;
   cancelBooster: () => void;
   addMoves: (n: number) => void;
+  snapshot: () => ResumeSnapshot | null;
 }
 
 /**
@@ -18,6 +20,8 @@ export function GameCanvas({
   level,
   pre,
   seed,
+  resume,
+  ftue,
   onHud,
   onFinish,
   onBooster,
@@ -26,6 +30,8 @@ export function GameCanvas({
   level: LevelDef;
   pre?: SpecialKind[];
   seed?: number;
+  resume?: ResumeSnapshot | null;
+  ftue?: boolean;
   onHud: (hud: Hud) => void;
   onFinish: (result: RunFinished) => void;
   onBooster: (kind: BoosterKind) => void;
@@ -70,6 +76,7 @@ export function GameCanvas({
         setBooster: (kind) => scene?.setBooster(kind),
         cancelBooster: () => scene?.cancelBooster(),
         addMoves: (n) => scene?.addMoves(n),
+        snapshot: () => scene?.snapshot() ?? null,
       };
       // Phaser кеширует прямоугольник канваса на старте, а в этот момент вёрстка ещё
       // не сошлась: без refresh тап уезжает на несколько сотен пикселей вверх.
@@ -84,6 +91,8 @@ export function GameCanvas({
       level,
       pre,
       seed,
+      resume,
+      ftue,
       onHud: (h: Hud) => cbs.current.onHud(h),
       onFinish: (r: RunFinished) => cbs.current.onFinish(r),
       onBooster: (k: BoosterKind) => cbs.current.onBooster(k),
@@ -100,10 +109,13 @@ export function GameCanvas({
     return () => {
       handle.current = null;
       watch.disconnect();
-      game.destroy(true);
+      // destroy(true) оставляет канвас в DOM: при пересоздании игры на переходе
+      // уровня в контейнере копился мёртвый холст прошлого уровня.
+      game.destroy(false);
+      for (const canvas of parent.querySelectorAll("canvas")) canvas.remove();
     };
     // Уровень пересоздаёт игру целиком: сброс поля дешевле, чем рестарт сцены.
-  }, [level, pre, seed, handle]);
+  }, [level, pre, seed, resume, ftue, handle]);
 
   return <div ref={host} className="absolute inset-0 mx-auto w-full max-w-[560px] touch-none select-none" />;
 }

@@ -42,7 +42,21 @@ export function specialAnchor(group: MatchGroup, preferred: readonly Pos[] | nul
     sr += p.r;
     sc += p.c;
   }
-  return { r: Math.round(sr / group.cells.length), c: Math.round(sc / group.cells.length) };
+  // Ближайшая к средоточию клетка самой группы: округлённое среднее без привязки
+  // к клеткам попадало в пустую соседнюю клетку, и спецфишка вставала поверх
+  // выжившей фишки чужой группы.
+  const cr = sr / group.cells.length;
+  const cc = sc / group.cells.length;
+  let best = group.cells[0];
+  let bd = Infinity;
+  for (const p of group.cells) {
+    const d = (p.r - cr) ** 2 + (p.c - cc) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return best;
 }
 
 function collect(board: Board, cells: Pos[]): Pos[] {
