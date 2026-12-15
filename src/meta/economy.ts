@@ -8,7 +8,6 @@ import type { MetaState } from "./save";
  * хватало на один бустер — привычка покупать появляется раньше, чем дефицит.
  */
 
-export const PRICE_ENERGY = 40;
 export const BOOSTER_PRICE: Record<BoosterKind, { coins?: number; gems?: number; max?: number }> = {
   hammer: { coins: 120, max: 9 },
   swap: { coins: 100, max: 9 },

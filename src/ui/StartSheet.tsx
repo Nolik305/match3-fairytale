@@ -2,8 +2,9 @@ import { useState } from "react";
 import { createRun, objectiveProgress, starThresholds } from "../game/engine";
 import type { LevelDef, SpecialKind } from "../game/types";
 import { ENERGY_REFILL_GEMS } from "../meta/economy";
-import { ENERGY_MAX } from "../meta/save";
+import { ENERGY_MAX, RESCUE_MOVES } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
+import { showRewarded } from "../platform/vk";
 import { ObjectiveIcon } from "./Sprite";
 import { Sheet } from "./Sheet";
 
@@ -16,15 +17,23 @@ const PRE: { special: SpecialKind; stock: string; label: string; texture: string
 /**
  * Предбоевой экран: цели, подсказка автора уровня и бустеры «до старта».
  * Энергия списывается на кнопке «Играть» — до этого игрок может выйти бесплатно.
+ * Если прошлый забег прерван выходом, первым предлагаем «Продолжить» — он уже оплачен.
  */
 export function StartSheet({
   level,
   onStart,
   onExit,
+  resumable = false,
+  onResume,
+  rescue = false,
 }: {
   level: LevelDef;
   onStart: (pre: SpecialKind[]) => void;
   onExit: () => void;
+  resumable?: boolean;
+  onResume: () => void;
+  /** Жетон защиты после трёх поражений: попытка бесплатна и с бонусными ходами. */
+  rescue?: boolean;
 }) {
   const { state, dispatch } = useMeta();
   const [picked, setPicked] = useState<string[]>([]);
@@ -82,7 +91,7 @@ export function StartSheet({
               <button
                 key={b.stock}
                 className={`grid h-[68px] w-[68px] place-content-center gap-0.5 rounded-2xl border-2 ${
-                  on ? "-translate-y-1 border-gold bg-gold/25" : owned > 0 ? "border-ink/15 bg-white" : "border-ink/10 bg-ink/5 opacity-50"
+                  on ? "-translate-y-1 border-gold bg-gold/25" : owned > 0 ? "slot" : "border-ink/10 bg-ink/5 opacity-50"
                 }`}
                 onClick={() => toggle(b.stock)}
                 title={`${b.label} · в запасе ${owned}`}
@@ -95,12 +104,38 @@ export function StartSheet({
         </div>
       </div>
 
-      {noEnergy ? (
+      {resumable ? (
         <div className="space-y-2">
-          <p className="text-center text-[14px] opacity-80">Энергия кончилась — фишки не ходят.</p>
-          <div className="flex justify-center gap-2">
-            <button className="btn btn-mint" disabled={state.gems < ENERGY_REFILL_GEMS} onClick={() => dispatch({ t: "topUpEnergy" })}>
-              Восстановить · {ENERGY_REFILL_GEMS} ◆
+          <button className="btn btn-gold btn-lg btn-ready w-full" onClick={onResume}>
+            Продолжить забег
+          </button>
+          <button className="btn btn-ghost w-full" onClick={play}>
+            {rescue ? `Начать заново · бесплатно` : "Начать заново · 1 ♥"}
+          </button>
+        </div>
+      ) : rescue ? (
+        <div className="space-y-2">
+          <p className="rounded-2xl bg-gold/15 p-3 text-center text-[14px] leading-snug text-gold-2">
+            Включилась защита автора: ходов {level.moves + RESCUE_MOVES} вместо {level.moves}, сердце не тратится.
+          </p>
+          <button className="btn btn-gold btn-lg btn-ready w-full" onClick={play}>
+            Играть · +{RESCUE_MOVES} ходов
+          </button>
+        </div>
+      ) : noEnergy ? (
+        <div className="space-y-2">
+          <p className="text-center text-[14px] opacity-80">Энергия кончилась — фишки не ходят. Сердце вернётся через пару минут.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button
+              className="btn btn-mint"
+              onClick={async () => {
+                if (await showRewarded()) dispatch({ t: "adEnergy" });
+              }}
+            >
+              Реклама · +2 ♥
+            </button>
+            <button className="btn btn-gold" disabled={state.gems < ENERGY_REFILL_GEMS} onClick={() => dispatch({ t: "topUpEnergy" })}>
+              Все ♥ · {ENERGY_REFILL_GEMS} ◆
             </button>
             <button className="btn btn-ghost" onClick={onExit}>
               Позже

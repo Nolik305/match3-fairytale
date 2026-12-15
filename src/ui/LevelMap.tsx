@@ -7,6 +7,7 @@ import { checkInToday, totalStars, dayIndex } from "../meta/save";
 import { showLeaderBoard } from "../platform/vk";
 import { dailyPromos, eventLevel, passTiers, tierForXp } from "../meta/events";
 import { useMeta } from "../meta/useMeta";
+import { CoinRushSheet } from "./CoinRushSheet";
 import { DailySheet } from "./sheets/DailySheet";
 import { EventSheet } from "./sheets/EventSheet";
 import { PassSheet } from "./sheets/PassSheet";
@@ -16,7 +17,7 @@ import { WheelSheet } from "./sheets/WheelSheet";
 import { Icon } from "./Sprite";
 import { TopBar } from "./TopBar";
 
-type Open = null | "daily" | "shop" | "event" | "pass" | "settings" | "wheel";
+type Open = null | "daily" | "shop" | "event" | "pass" | "settings" | "wheel" | "rush";
 
 /** Отступ первой фишки тропы: под шапкой главы (73px) остаётся зазор. */
 const TRAIL_TOP = 96;
@@ -188,8 +189,8 @@ function ChapterBlock({
   return (
     <section ref={host} className="relative mx-3 mb-4 overflow-hidden" style={{ height }}>
       <div
-        className="absolute inset-0 rounded-[34px]"
-        style={{ background: `linear-gradient(180deg, ${css(from)}33 0%, ${css(to)}55 100%), rgba(255,255,255,0.35)` }}
+        className="absolute inset-0 rounded-bubble"
+        style={{ background: `linear-gradient(180deg, ${css(from)}33 0%, ${css(to)}55 100%), var(--chapter-base)` }}
       />
       {art && (
         <>
@@ -319,6 +320,7 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
       (t) => t.tier <= passLevel && (!state.passClaimed.includes(t.tier) || (state.passPremium && !state.passClaimed.includes(-t.tier))),
     );
   const wheelFree = state.wheelDay !== dayIndex();
+  const rushFree = state.coinRushDay !== dayIndex();
   const eventTodo = state.eventLevelDay !== dayIndex();
   const gifts = chests().filter((c) => c.starsAt <= stars + 15).slice(0, 5);
 
@@ -351,9 +353,11 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
             onAddEnergy={() => setOpen("shop")}
           />
         </div>
-        <div className="mt-2 grid grid-cols-4 gap-2">
+        {/* 5 колонок: с «Монетками» девять активаторов, ряды 5+4 вместо трехэтажных 3×3 */}
+        <div className="mt-2 grid grid-cols-5 gap-2">
           <Action icon="gift" label="Ежедневка" badge={dailyReady} onClick={() => setOpen("daily")} tone="candy" />
           <Action icon="wheel" label="Колесо" badge={wheelFree} onClick={() => setOpen("wheel")} tone="gold" />
+          <Action icon="coin" label="Монетки" badge={rushFree} onClick={() => setOpen("rush")} tone="mint" />
           <Action icon="trophy" label="Ивент" badge onClick={() => setOpen("event")} tone="mint" />
           <Action icon="star" label="Сезон" badge={passReady} onClick={() => setOpen("pass")} tone="sky" />
           <Action icon="chest" label="Магазин" onClick={() => setOpen("shop")} />
@@ -362,7 +366,7 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
           <Action icon="settings" label="Настройки" onClick={() => setOpen("settings")} tone="slate" />
         </div>
         {lbNote && (
-          <p className="mt-2 rounded-2xl bg-white/70 px-3 py-2 text-[12px] font-bold text-ink shadow-sm">{lbNote}</p>
+          <p className="soft mt-2 rounded-2xl px-3 py-2 text-[12px] font-bold text-ink shadow-sm">{lbNote}</p>
         )}
       </header>
 
@@ -373,10 +377,9 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
           return (
             <button
               key={gift.starsAt}
-              className={`shine relative flex shrink-0 items-center gap-2 rounded-[20px] border-2 px-3 py-2 ${
-                ready && !claimed ? "hot-ring" : "border-white/70"
+              className={`shine soft relative flex shrink-0 items-center gap-2 rounded-[20px] border-2 px-3 py-2 ${
+                ready && !claimed ? "hot-ring" : "b-line"
               } ${claimed ? "opacity-45" : ""}`}
-              style={{ background: "rgba(255,255,255,0.75)" }}
               disabled={!ready || claimed}
               onClick={() => {
                 dispatch({ t: "claimChest", starsAt: gift.starsAt, coins: gift.coins, gems: gift.gems });
@@ -433,6 +436,7 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
       {open === "event" && <EventSheet onClose={() => setOpen(null)} />}
       {open === "pass" && <PassSheet onClose={() => setOpen(null)} />}
       {open === "wheel" && <WheelSheet onClose={() => setOpen(null)} />}
+      {open === "rush" && <CoinRushSheet onClose={() => setOpen(null)} />}
       {open === "settings" && <SettingsSheet onClose={() => setOpen(null)} />}
     </div>
   );

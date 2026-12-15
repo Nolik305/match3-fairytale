@@ -3,6 +3,8 @@ import { dailyOffers, eventSteps, passTiers, tierForXp } from "./events";
 import { canBuy, chestReady, chests, winReward } from "./economy";
 import { applyRunStats, dailyQuests, emptyRunStats, QUEST_CHEST } from "./quests";
 import {
+  COIN_RUSH_CAP,
+  COIN_RUSH_GEM_CAP,
   DAY_MS,
   ENERGY_MAX,
   ENERGY_MS,
@@ -17,6 +19,7 @@ import {
   seasonIdOf,
   totalStars,
 } from "./save";
+import type { MetaState } from "./save";
 
 const T0 = 1_700_000_000_000;
 
@@ -276,5 +279,98 @@ describe("сейв", () => {
     expect(again.coins).toBe(first.coins); // повтор в тот же день — без наград
     expect(again.eventPoints).toBe(first.eventPoints);
     expect(again.wins).toBe(first.wins + 1);
+  });
+});
+
+describe("защита автора после серии поражений", () => {
+  const winOn = (levelId: number) => ({
+    t: "win" as const,
+    result: { levelId, stars: 3, score: 100, cascade: 0 },
+    coins: 0,
+    gems: 0,
+    xp: 0,
+    eventPoints: 0,
+    eventId: "",
+  });
+
+  it("три поражения на одном уровне выдают жетон и обнуляют серию", () => {
+    let s = defaultMeta(T0);
+    s = reduce(s, { t: "fail", levelId: 7, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 7, energy: true }, T0);
+    expect(s.rescueLevel).toBeNull();
+    expect(s.failStreak).toBe(2);
+    s = reduce(s, { t: "fail", levelId: 7, energy: true }, T0);
+    expect(s.rescueLevel).toBe(7);
+    expect(s.failStreak).toBe(0);
+  });
+
+  it("поражение на другом уровне начинает серию заново, победа гасит", () => {
+    let s = defaultMeta(T0);
+    s = reduce(s, { t: "fail", levelId: 3, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 3, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 4, energy: true }, T0);
+    expect(s.failLevel).toBe(4);
+    expect(s.failStreak).toBe(1);
+    s = reduce(s, winOn(4), T0);
+    expect(s.failStreak).toBe(0);
+    expect(s.failLevel).toBeNull();
+  });
+
+  it("жетон сгорает на старте и теряется при победе", () => {
+    let s: MetaState = { ...defaultMeta(T0), rescueLevel: 9 };
+    s = reduce(s, { t: "consumeRescue" }, T0);
+    expect(s.rescueLevel).toBeNull();
+    for (let i = 0; i < 3; i++) s = reduce(s, { t: "fail", levelId: 9, energy: true }, T0);
+    expect(s.rescueLevel).toBe(9);
+    s = reduce(s, winOn(9), T0);
+    expect(s.rescueLevel).toBeNull();
+  });
+
+  it("поражение сразу после выдачи не порождает конвейер защиты", () => {
+    let s = defaultMeta(T0);
+    for (let i = 0; i < 3; i++) s = reduce(s, { t: "fail", levelId: 11, energy: true }, T0);
+    s = reduce(s, { t: "consumeRescue" }, T0);
+    s = reduce(s, { t: "fail", levelId: 11, energy: true }, T0);
+    expect(s.rescueLevel).toBeNull();
+    expect(s.failStreak).toBe(1);
+  });
+
+  it("старый сейв без полей защиты дозаполняется нулями", () => {
+    const old = normalize({ v: 1, coins: 10, level: 5 }, T0);
+    expect(old.failStreak).toBe(0);
+    expect(old.failLevel).toBeNull();
+    expect(old.rescueLevel).toBeNull();
+  });
+});
+
+describe("Coin Rush", () => {
+  it("бесплатный забег — ровно один в сутки", () => {
+    let s = defaultMeta(T0);
+    s = reduce(s, { t: "startRush", free: true }, T0);
+    expect(s.coinRushDay).toBe(dayIndex(T0));
+    const again = reduce(s, { t: "startRush", free: true }, T0 + 60_000);
+    expect(again).toBe(s); // тот же день — отказ без записи
+    const tomorrow = reduce(s, { t: "startRush", free: true }, T0 + DAY_MS);
+    expect(tomorrow.coinRushDay).toBe(dayIndex(T0 + DAY_MS));
+  });
+
+  it("рекламные допы ограничены двумя на день", () => {
+    let s = defaultMeta(T0);
+    s = reduce(s, { t: "startRush", free: false }, T0);
+    s = reduce(s, { t: "startRush", free: false }, T0);
+    expect(s.purchases[`rush-ad-${dayIndex(T0)}`]).toBe(2);
+    expect(reduce(s, { t: "startRush", free: false }, T0)).toBe(s);
+  });
+
+  it("награда режется по потолку, рекорд пишется", () => {
+    let s = defaultMeta(T0);
+    s = reduce(s, { t: "rushResult", coins: 9999, gems: 99 }, T0);
+    expect(s.coins).toBe(300 + COIN_RUSH_CAP);
+    expect(s.gems).toBe(5 + COIN_RUSH_GEM_CAP);
+    expect(s.coinRushBest).toBe(COIN_RUSH_CAP);
+    s = reduce(s, { t: "rushResult", coins: 10, gems: 0 }, T0);
+    expect(s.coinRushBest).toBe(COIN_RUSH_CAP); // хуже рекорда — не затирает
+    const neg = reduce(s, { t: "rushResult", coins: -50, gems: -1 }, T0);
+    expect(neg.coins).toBe(s.coins); // отрицательная «награда» не штраф
   });
 });

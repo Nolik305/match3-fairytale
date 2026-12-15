@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { AD_COINS, PRICE_ENERGY, SHARE_COINS, ENERGY_REFILL_GEMS } from "../meta/economy";
+import { AD_COINS, SHARE_COINS, ENERGY_REFILL_GEMS } from "../meta/economy";
+import { RESCUE_MOVES } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
 import { share, showRewarded, haptic } from "../platform/vk";
 import { Icon } from "./Sprite";
@@ -97,16 +98,19 @@ export function WinSheet({
           <button className="btn btn-ghost flex-1" onClick={onReplay}>
             Ещё раз
           </button>
-          <button
-            className="btn btn-ghost flex-1"
-            onClick={() => {
-              void share("Сказочные кристаллы", `${levelId} уровень — ${stars}★ и ${score} очков!`);
-              dispatch({ t: "share", coins: SHARE_COINS });
-            }}
-          >
-            Поделиться
+          <button className="btn btn-ghost flex-1" onClick={onHome}>
+            В меню
           </button>
         </div>
+        <button
+          className="btn btn-ghost"
+          onClick={() => {
+            void share("Сказочные кристаллы", `${levelId} уровень — ${stars}★ и ${score} очков!`);
+            dispatch({ t: "share", coins: SHARE_COINS });
+          }}
+        >
+          Поделиться
+        </button>
       </div>
     </Sheet>
   );
@@ -115,11 +119,17 @@ export function WinSheet({
 /** Поражение — не наказание: докупить ходы дешевле, чем начинать заново. */
 export function LoseSheet({
   movesCost,
+  rescued = false,
+  toRescue = 0,
   onContinue,
   onReplay,
   onHome,
 }: {
   movesCost: number;
+  /** Жетон защиты уже выдан на этот уровень. */
+  rescued?: boolean;
+  /** Сколько поражений осталось до защиты (0 — не считать). */
+  toRescue?: number;
   onContinue: () => void;
   onReplay: () => void;
   onHome: () => void;
@@ -158,9 +168,17 @@ export function LoseSheet({
           </button>
         </div>
       </div>
-      <p className="mt-3 text-center text-[12px] opacity-60">
-        Цена хода в меню — {PRICE_ENERGY} монет, но энергия всё равно копится сама.
-      </p>
+      {rescued ? (
+        <p className="mt-3 rounded-2xl bg-gold/15 p-3 text-center text-[13px] leading-snug text-gold-2">
+          Включилась защита автора: следующая попытка бесплатно и с +{RESCUE_MOVES} ходами.
+        </p>
+      ) : toRescue > 0 && toRescue < 3 ? (
+        <p className="mt-3 text-center text-[12px] opacity-60">
+          Ещё {toRescue === 1 ? "одно поражение" : toRescue === 2 ? "два поражения" : `${toRescue} поражения`} — и включим защиту автора.
+        </p>
+      ) : (
+        <p className="mt-3 text-center text-[12px] opacity-60">Сердца копятся сами: +1 ♥ каждые 10 минут, а пара сердец — за рекламу.</p>
+      )}
     </Sheet>
   );
 }

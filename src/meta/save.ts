@@ -4,8 +4,9 @@ import { applyRunStats, dailyQuests, QUEST_CHEST, type QuestState, type RunStats
 
 export const SAVE_KEY = "skaz-kristally:save:v1";
 export const ENERGY_MAX = 5;
-/** Одна энергия копится две минуты — иначе шкала энергии не значит ничего. */
-export const ENERGY_MS = 120_000;
+// 10 минут на сердце: при двух минутах энергия не кончается никогда и игрок не
+// понимает, зачем она; при 30 (норма садовых кроссоверов) VK-аудитория отваливается.
+export const ENERGY_MS = 600_000;
 export const DAY_MS = 86_400_000;
 /** Сезон пропуска: три недели, после — обнуление колонок и покупкой заново. */
 export const SEASON_DAYS = 21;
@@ -13,6 +14,14 @@ export const SEASON_DAYS = 21;
 export const CHECKIN_DAYS = 7;
 /** Ивент-уровни стартуют с этого id: по нему сейв отличает их от кампании. */
 export const EVENT_LEVEL_MIN = 9000;
+/** После стольких поражений подряд включается защита автора. */
+export const RESCUE_AT = 3;
+/** Сколько ходов даёт защита сверх уровня. */
+export const RESCUE_MOVES = 5;
+/** Coin Rush: потолок монет за забег (кристаллов — ◆), и бесплатных рекламных допов в сутки. */
+export const COIN_RUSH_CAP = 400;
+export const COIN_RUSH_GEM_CAP = 3;
+export const COIN_RUSH_AD_MAX = 2;
 
 /** Витрина, стрик и ивент считаются по календарным суткам, а не по «24 часам назад». */
 export function dayIndex(now = Date.now()): number {
@@ -86,6 +95,16 @@ export interface MetaState {
   sound: boolean;
   music: boolean;
   hints: boolean;
+  theme: "light" | "dark";
+  /** Уровень, на котором идёт серия поражений; на победе или смене уровня гаснет. */
+  failLevel: number | null;
+  failStreak: number;
+  /** Защита включена на этот уровень: одна бесплатная попытка с +5 ходами. */
+  rescueLevel: number | null;
+  /** День, в который уже потратили бесплатный забег Coin Rush. */
+  coinRushDay: number | null;
+  /** Лучший урожай монет в Coin Rush — для плашки рекорда. */
+  coinRushBest: number;
   updatedAt: number;
 }
 
@@ -123,6 +142,12 @@ export function defaultMeta(now = Date.now()): MetaState {
     sound: true,
     music: true,
     hints: true,
+    theme: "light",
+    failLevel: null,
+    failStreak: 0,
+    rescueLevel: null,
+    coinRushDay: null,
+    coinRushBest: 0,
     updatedAt: now,
   };
 }
@@ -236,8 +261,14 @@ export type MetaAction =
   | { t: "watchAd"; coins: number }
   | { t: "share"; coins: number }
   | { t: "seenPromo"; id: string }
-  | { t: "settings"; patch: Partial<Pick<MetaState, "sound" | "music" | "hints">> }
+  | { t: "settings"; patch: Partial<Pick<MetaState, "sound" | "music" | "hints" | "theme">> }
   | { t: "topUpEnergy" }
+  | { t: "adEnergy" }
+  /** Старт Coin Rush: free — бесплатный суточный забег, ad — платок рекламой. */
+  | { t: "startRush"; free: boolean }
+  | { t: "rushResult"; coins: number; gems: number }
+  /** Забирает жетон защиты при старте попытки. */
+  | { t: "consumeRescue" }
   | { t: "tick" }
   | { t: "reset" };
 
@@ -272,6 +303,12 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.wins += 1;
       next.totalScore += score;
       next.bestCascade = Math.max(next.bestCascade, cascade);
+      // Победа затыкает серию поражений и забирает незадействованную защиту.
+      if (action.result.levelId === next.failLevel) {
+        next.failLevel = null;
+        next.failStreak = 0;
+      }
+      if (action.result.levelId === next.rescueLevel) next.rescueLevel = null;
       // Ивент-уровень (id >= EVENT_LEVEL_MIN) не двигает кампанию: иначе одна
       // победа на ежедневном уровне открыла бы весь терем.
       if (isEvent) next.eventLevelDay = dayIndex(now);
@@ -280,8 +317,23 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
     }
     case "spendEnergy":
       return { ...next, energy: Math.max(0, next.energy - 1), energyAt: next.energy >= ENERGY_MAX ? now : next.energyAt };
-    case "fail":
+    case "fail": {
+      // Считаем только серию на одном уровне: поражение на другом начинает заново.
+      if (action.levelId !== next.failLevel) {
+        next.failLevel = action.levelId;
+        next.failStreak = 1;
+      } else {
+        next.failStreak += 1;
+      }
+      if (next.failStreak >= RESCUE_AT) {
+        next.rescueLevel = action.levelId;
+        // После выдачи жетона серия обнуляется: иначе защищённые попытки
+        // шли бы конвейером, и уровень переставал быть препятствием.
+        next.failLevel = null;
+        next.failStreak = 0;
+      }
       return next;
+    }
     case "buy": {
       next.coins -= action.price.coins ?? 0;
       next.gems -= action.price.gems ?? 0;
@@ -398,6 +450,31 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       return { ...next, ...action.patch };
     case "topUpEnergy":
       return { ...next, energy: ENERGY_MAX, energyAt: now };
+    case "adEnergy": {
+      next.energy = Math.min(ENERGY_MAX, next.energy + 2);
+      if (next.energy >= ENERGY_MAX) next.energyAt = now;
+      return next;
+    }
+    case "consumeRescue":
+      return { ...next, rescueLevel: null };
+    case "startRush": {
+      // Право на игру забирается на старте, а не на результате: перезагрузка
+      // страницы посреди забега не должна оставлять бесплатный забег на сегодня.
+      const day = dayIndex(now);
+      if (action.free) {
+        if (next.coinRushDay === day) return state;
+        return { ...next, coinRushDay: day };
+      }
+      const key = `rush-ad-${day}`;
+      if ((next.purchases[key] ?? 0) >= COIN_RUSH_AD_MAX) return state;
+      return { ...next, purchases: { ...next.purchases, [key]: (next.purchases[key] ?? 0) + 1 } };
+    }
+    case "rushResult": {
+      // Сумму диктует поле, но потолок редьюсер знает лучше UI.
+      const coins = Math.max(0, Math.min(Math.floor(action.coins), COIN_RUSH_CAP));
+      const gems = Math.max(0, Math.min(Math.floor(action.gems), COIN_RUSH_GEM_CAP));
+      return { ...next, coins: next.coins + coins, gems: next.gems + gems, coinRushBest: Math.max(next.coinRushBest, coins) };
+    }
     case "reset":
       return defaultMeta(now);
   }
