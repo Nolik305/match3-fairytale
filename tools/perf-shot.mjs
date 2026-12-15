@@ -14,6 +14,8 @@ const URL = process.argv[2] ?? "http://localhost:5183/";
 const LEVEL = Number(process.argv[3] ?? 8);
 // CPU_THROTTLE=6 — имитация среднего телефона: тот же код, медленнее CPU в 6 раз.
 const THROTTLE = Number(process.env.CPU_THROTTLE ?? 1);
+// Плотность экрана телефона: 1 — холст 1× (как было до суперсэмплинга), 2 — dpr 2.
+const DSF = Number(process.env.DSF ?? 2);
 const PORT = 9352;
 
 const profile = mkdtempSync(join(tmpdir(), "chrome-cdp-"));
@@ -77,7 +79,7 @@ await cdp.send("Runtime.enable");
 await cdp.send("Page.enable");
 if (THROTTLE > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: DSF, mobile: true });
 
 // Счётчик кадров: свой rAF-цикл пишет дельты в window.__perf.
 await cdp.send("Page.addScriptToEvaluateOnNewDocument", {

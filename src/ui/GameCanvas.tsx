@@ -44,20 +44,38 @@ export function GameCanvas({
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
-    const box = parent.getBoundingClientRect();
+    // Phaser 4 не смотрит на devicePixelRatio: в RESIZE-режиме он пишет в холст
+    // ровно столько пикелей, сколько контейнер в CSS, и на телефоне поле
+    // растягивается браузером — фишки мылятся независимо от фильтра. Поэтому
+    // холст держим в k раз больше контейнера, а zoom возвращает ему прежний
+    // визуальный размер: клетка считается из реальных пикелей, картинка — нет.
+    const density = (): number => Math.min(2, window.devicePixelRatio || 1);
+    const sizeOf = (el: HTMLElement) => {
+      const b = el.getBoundingClientRect();
+      const k = density();
+      return { k, w: Math.round(Math.max(280, b.width) * k), h: Math.round(Math.max(360, b.height) * k) };
+    };
+    const first = sizeOf(parent);
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent,
-      width: Math.max(280, Math.round(box.width)),
-      height: Math.max(360, Math.round(box.height)),
-      // RESIZE: холст повторяет контейнер, сцена сама пересчитывает клетку под
-      // любое соотношение сторон — на телефоне это портрет 9:16 без полос.
-      scale: { mode: Phaser.Scale.RESIZE },
+      width: first.w,
+      height: first.h,
+      // NONE + zoom: размер холста задаём сами (см. watch ниже), сцена сама
+      // пересчитывает клетку под любое соотношение сторон — на телефоне это
+      // портрет 9:16 без полос.
+      scale: { mode: Phaser.Scale.NONE, zoom: 1 / first.k },
       render: {
-        // MSAA выключен намеренно: все объекты — текстурированные квады со своим
-        // альфа-каналом, сглаживать геометрию не на чём, а на мобильном GPU
-        // 4×сэмплы удваивают цену каждого кадра каскада (замер: упор в fill-rate).
-        antialias: false,
+        // Фильтрация текстур и MSAA в Phaser 4 — разные переключатели, и раньше
+        // они были связаны одним antialias:false: с ним движок берёт пикели
+        // ближайший сосед (см. config.antialias в WebGLRenderer), а фишка из
+        // фрейма 128px рисуется в ~54px, поэтому атлас «ломался» на лесенки.
+        // antialias:true возвращает билинейную выборку, antialiasGL:false
+        // оставляет MSAA выключенным: все объекты — текстурированные квады со
+        // своим альфа-каналом, сглаживать геометрию не на чём, а на мобильном
+        // GPU 4×сэмплы удваивают цену каждого кадра каскада (замер: упор в fill-rate).
+        antialias: true,
+        antialiasGL: false,
         powerPreference: "high-performance",
         // Прозрачный холст: над и под сеткой остаётся звёздное небо страницы, а не
         // чёрные полосы — портрет почти 2:1, квадратное поле его не заполняет.
@@ -66,6 +84,16 @@ export function GameCanvas({
       disableContextMenu: true,
       scene: [BootScene, GameScene],
     });
+
+    // Контейнер мог измениться вместе с плотностью экрана (перетаскивание окна
+    // между монитором и телефоном) — пересчитываем и холст, и zoom целиком.
+    const sync = (): void => {
+      const el = host.current;
+      if (!el) return;
+      const s = sizeOf(el);
+      game.scale.setZoom(1 / s.k);
+      game.scale.setGameSize(s.w, s.h);
+    };
 
     let scene: GameScene | null = null;
     const attach = (): boolean => {
@@ -79,12 +107,12 @@ export function GameCanvas({
         snapshot: () => scene?.snapshot() ?? null,
       };
       // Phaser кеширует прямоугольник канваса на старте, а в этот момент вёрстка ещё
-      // не сошлась: без refresh тап уезжает на несколько сотен пикселей вверх.
-      game.scale.refresh();
+      // не сошлась: без пересчёта тап уезжает на несколько сотен пикселей вверх.
+      sync();
       return true;
     };
 
-    const watch = new ResizeObserver(() => game.scale.refresh());
+    const watch = new ResizeObserver(() => sync());
     watch.observe(parent);
 
     game.registry.set("run-data", {
