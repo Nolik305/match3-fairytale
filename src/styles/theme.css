@@ -160,24 +160,25 @@
     content: "";
     position: absolute;
     top: -60%;
-    left: -30%;
+    left: 0;
     width: 45%;
     height: 220%;
-    transform: rotate(18deg);
+    transform: translateX(-70%) rotate(18deg);
     background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
     animation: shine 3.4s ease-in-out infinite;
     pointer-events: none;
+    will-change: transform;
   }
 
+  /* Блик едет transform, а не left: анимация позиции — это layout+paint каждый
+     кадр, на телефоне именно она съедает кадры на карте. */
   @keyframes shine {
     0% {
-      left: -30%;
+      transform: translateX(-70%) rotate(18deg);
     }
-    55% {
-      left: 130%;
-    }
+    55%,
     100% {
-      left: 130%;
+      transform: translateX(290%) rotate(18deg);
     }
   }
 
@@ -186,15 +187,12 @@
     border: 3px solid transparent;
     background:
       linear-gradient(#fffdf4, #fffdf4) padding-box,
-      conic-gradient(from var(--angle), #ffb400, #ff4d6d, #0b84d8, #2fbf4f, #ffb400) border-box;
-    animation: spin-angle 4s linear infinite;
+      conic-gradient(from 18deg, #ffb400, #ff4d6d, #0b84d8, #2fbf4f, #ffb400) border-box;
   }
 
-  @keyframes spin-angle {
-    to {
-      --angle: 360deg;
-    }
-  }
+  /* Вращение бордера убрано: анимация --angle — это repaint всего элемента каждый
+     кадр, на замере телефона он стоил 28 FPS на пустой карте. Цветная окантовка
+     осталась, «горящесть» доигрывают блик и пульс. */
 
   /* ── кнопки ─────────────────────────────────────────────────────────────── */
 
@@ -447,18 +445,20 @@
   }
 
   .chapter-sheen {
-    background: linear-gradient(104deg, transparent 40%, rgba(255, 255, 255, 0.3) 50%, transparent 60%);
-    background-size: 260% 100%;
+    background: linear-gradient(104deg, transparent 42%, rgba(255, 255, 255, 0.3) 50%, transparent 58%);
     animation: sheen 13s ease-in-out infinite;
+    will-change: transform;
   }
 
+  /* Полоса светится сдвигом всего слоя (transform), а не background-position:
+     второе перекрашивает блок каждый кадр. */
   @keyframes sheen {
     0%,
     55% {
-      background-position: 140% 0;
+      transform: translateX(-55%);
     }
     100% {
-      background-position: -40% 0;
+      transform: translateX(55%);
     }
   }
 
@@ -507,16 +507,19 @@
   }
 
   .dc-glow {
+    will-change: opacity;
     animation: glow 3.6s ease-in-out infinite;
   }
 
+  /* Пульс яркости сделан opacity, а не filter: анимация filter перерисовывает
+     картинку заново каждый кадр, и на карте это самые дорогие десять элементов. */
   @keyframes glow {
     0%,
     100% {
-      filter: brightness(1);
+      opacity: 0.88;
     }
     50% {
-      filter: brightness(1.24) saturate(1.12);
+      opacity: 1;
     }
   }
 
@@ -528,6 +531,7 @@
     height: 7px;
     border-radius: 999px;
     pointer-events: none;
+    will-change: transform, opacity;
     background: radial-gradient(circle, rgba(255, 250, 205, 0.95), rgba(255, 236, 120, 0) 70%);
     animation: mote 7.5s ease-in-out infinite;
   }
@@ -565,18 +569,32 @@
   }
 
   .bar > i {
+    position: relative;
     display: block;
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #59d44f, #9be34d 45%, #ffc837);
-    background-size: 200% 100%;
-    animation: slide-grad 2.4s linear infinite;
+    background: #59d44f;
+    overflow: hidden;
     transition: width 0.4s cubic-bezier(0.2, 1, 0.3, 1);
   }
 
+  /* Бегущий градиент цели: сдвиг слоя (transform), а не background-position —
+     полоски живут в HUD весь бой, и на телефоне это каждый кадр repaint. */
+  .bar > i::after {
+    content: "";
+    position: absolute;
+    inset: 0 -100% 0 0;
+    background: linear-gradient(90deg, #59d44f, #ffc837 25%, #9be34d 50%, #ffc837 75%, #59d44f);
+    animation: slide-grad 2.4s linear infinite;
+    will-change: transform;
+  }
+
   @keyframes slide-grad {
+    from {
+      transform: translateX(0);
+    }
     to {
-      background-position: -200% 0;
+      transform: translateX(-50%);
     }
   }
 

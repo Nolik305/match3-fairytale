@@ -87,11 +87,12 @@ export function buildFxTextures(scene: Phaser.Scene): void {
 type T = Phaser.Scene;
 
 /**
- * Эффекты матча и комбо втрое медленнее скоростного минимума: взрывы успевали
- * промелькнуть за один кадр, и было не разобрать, где что сработало. Движение
- * (падения, свапы) не замедляется — только сами эффекты.
+ * Эффекты матча и комбо замедлены вдвое против скоростного минимума: взрывы
+ * успевали промелькнуть за один кадр, и было не разобрать, где что сработало.
+ * Тройное замедление читалось как лаги FPS — на замере 2× остаётся читаемым и
+ * уходит вязкость. Движение (падения, свапы) не замедляется — только эффекты.
  */
-export const FX_SLOW = 3;
+export const FX_SLOW = 2;
 
 function tinted(scene: T, texture: string, x: number, y: number, color: number, size: number): Phaser.GameObjects.Image {
   const img = scene.add.image(x, y, texture).setTint(color).setBlendMode(Phaser.BlendModes.ADD);
