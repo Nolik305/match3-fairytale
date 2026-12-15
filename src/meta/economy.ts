@@ -1,3 +1,4 @@
+import { LEVELS } from "../game/levels";
 import type { BoosterKind } from "../game/types";
 import type { MetaState } from "./save";
 
@@ -20,8 +21,11 @@ export const BOOSTER_PRICE: Record<BoosterKind, { coins?: number; gems?: number;
 
 /** Награда за победу: звёзды влияют сильнее номера уровня — хитрость для «ещё одного уровня». */
 export function winReward(levelId: number, stars: number): { coins: number; gems: number; xp: number; eventPoints: number } {
+  // Ивент-уровни идут отдельной нумерацией (9000+): их id в формуле дали бы
+  // тысячник монет за победу, поэтому считаем награду по длине кампании.
+  const id = Math.min(levelId, LEVELS.length);
   return {
-    coins: 45 + levelId * 5 + stars * 35,
+    coins: 45 + id * 5 + stars * 35,
     gems: stars >= 3 ? 2 : stars >= 2 ? 1 : 0,
     xp: 40 + stars * 30,
     eventPoints: 20 + stars * 15,

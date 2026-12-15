@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createRun, objectiveTarget, swap } from "./engine";
 import { inBounds } from "./board";
 import { LEVELS } from "./levels";
+import { eventLevel } from "../meta/events";
 import type { GameEvent, LevelDef, Pos, RunState } from "./types";
 
 function cloneRun(run: RunState): RunState {
@@ -154,6 +155,19 @@ describe("баланс", () => {
     }
     expect(stuck, `непроходимые уровни: ${stuck.join(", ")}`).toEqual([]);
   }, 240000);
+
+  it("ежедневный ивент-уровень проходим", () => {
+    // Фиксированный момент: состав дня deterministic, тест не «едет» вместе с календарём.
+    const level = eventLevel(1_750_000_000_000);
+    let won = false;
+    for (const s of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      if (play(level, level.id * 7919 + s * 104729)[0]) {
+        won = true;
+        break;
+      }
+    }
+    expect(won, `ивент-уровень «${level.name}» не берётся ни одним сидом`).toBe(true);
+  }, 120000);
 
   it("чем дальше по кампейну, тем больше ходов стоит победа", () => {
     // Звёзды для сравнения не годятся: и в первой, и в последней главе бот

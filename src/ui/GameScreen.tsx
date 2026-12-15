@@ -4,6 +4,7 @@ import { createRun, objectiveProgress } from "../game/engine";
 import type { LevelDef, SpecialKind } from "../game/types";
 import { BOOSTER_PRICE, failReward, winReward } from "../meta/economy";
 import { eventId } from "../meta/events";
+import { dayIndex, EVENT_LEVEL_MIN } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
 import { haptic, isVK } from "../platform/vk";
 import { GameCanvas, type BoardHandle } from "./GameCanvas";
@@ -23,9 +24,15 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   const [pre, setPre] = useState<SpecialKind[]>([]);
   const [runKey, setRunKey] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
-  const [result, setResult] = useState<{ stars: number; score: number } | null>(null);
+  const [result, setResult] = useState<{ stars: number; score: number; noReward: boolean } | null>(null);
   const [armed, setArmed] = useState<RunBooster | null>(null);
   const board = useRef<BoardHandle | null>(null);
+
+  const isEvent = level.id >= EVENT_LEVEL_MIN;
+  // Снимок на момент входа: ивент, закрытый сегодня, награды больше не даёт —
+  // это решение редьюсера, и плашка победы обязана врать одинаково с ним.
+  const eventDoneToday = useState(() => initial.id >= EVENT_LEVEL_MIN && state.eventLevelDay === dayIndex())[0];
+  const eventWonHere = useRef(false);
 
   const seed = useMemo(() => (Date.now() ^ (level.id * 7919)) >>> 0, [level.id, runKey]);
 
@@ -41,7 +48,9 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
       if (r.won) {
         const reward = winReward(level.id, r.stars);
         dispatch({ t: "win", result: { levelId: level.id, stars: r.stars, score: r.score, cascade: r.cascade }, eventId: eventId(), ...reward });
-        setResult({ stars: r.stars, score: r.score });
+        const noReward = isEvent && (eventDoneToday || eventWonHere.current);
+        eventWonHere.current = true;
+        setResult({ stars: r.stars, score: r.score, noReward });
         setPhase("won");
         haptic("success");
       } else {
@@ -51,7 +60,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         haptic("warning");
       }
     },
-    [dispatch, level.id],
+    [dispatch, level.id, isEvent, eventDoneToday],
   );
 
   const restart = (next: LevelDef = level, withPre: SpecialKind[] = []): void => {
@@ -94,7 +103,9 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
           ←
         </button>
         <div className="min-w-fit flex-1 text-center">
-          <div className="text-[13px] font-black uppercase tracking-wide opacity-70">Уровень {level.id}</div>
+          <div className="text-[13px] font-black uppercase tracking-wide opacity-70">
+            {isEvent ? "Ивент-день" : `Уровень ${level.id}`}
+          </div>
           <div className="title-3d text-[17px] leading-tight">{level.name}</div>
         </div>
         <TopBar className="ml-auto" />
@@ -177,6 +188,9 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
           coins={reward.coins}
           gems={reward.gems}
           hasNext={!!next}
+          subtitle={isEvent ? "ивент-день" : undefined}
+          finalLabel={isEvent ? (result.noReward ? "Награды — завтра" : "Терем дня пройден!") : undefined}
+          hideReward={result.noReward}
           onNext={() => (next ? restart(next) : onExit())}
           onReplay={() => restart(level, [])}
           onHome={onExit}

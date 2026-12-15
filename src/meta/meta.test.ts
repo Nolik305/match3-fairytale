@@ -157,4 +157,40 @@ describe("сейв", () => {
     expect(winReward(5, 3).gems).toBeGreaterThan(winReward(5, 2).gems);
     expect(chests().length).toBe(8);
   });
+
+  it("колесо: бесплатный спин раз в сутки, дальше — за кристаллы", () => {
+    const base = { ...defaultMeta(T0), gems: 5 };
+    const spun = reduce(base, { t: "spinWheel", free: true, gemsCost: 3, prize: { coins: 250 } }, T0);
+    expect(spun.coins).toBe(base.coins + 250);
+    expect(spun.gems).toBe(base.gems);
+    expect(spun.wheelDay).toBe(dayIndex(T0));
+    // Второй «бесплатный» в тот же день — не проход: колесо не печатает монеты.
+    expect(reduce(spun, { t: "spinWheel", free: true, gemsCost: 3, prize: { coins: 250 } }, T0).coins).toBe(spun.coins);
+    // Платный спин списывает цену; без кристаллов — отказ.
+    const paid = reduce(spun, { t: "spinWheel", free: false, gemsCost: 3, prize: { gems: 2, energy: true } }, T0);
+    expect(paid.gems).toBe(spun.gems - 3 + 2);
+    expect(paid.energy).toBe(ENERGY_MAX);
+    expect(reduce({ ...paid, gems: 1 }, { t: "spinWheel", free: false, gemsCost: 3, prize: { coins: 600 } }, T0).coins).toBe(paid.coins);
+  });
+
+  it("ивент-уровень не двигает кампанию и награждает один раз в день", () => {
+    const win = (state: ReturnType<typeof defaultMeta>) =>
+      reduce(state, {
+        t: "win",
+        result: { levelId: 9001, stars: 2, score: 3000, cascade: 1 },
+        coins: 200,
+        gems: 1,
+        xp: 80,
+        eventPoints: 40,
+        eventId: "marathon:test",
+      }, T0);
+    const first = win(defaultMeta(T0));
+    expect(first.level).toBe(1); // кампания не открыта победой на ивенте
+    expect(first.eventLevelDay).toBe(dayIndex(T0));
+    expect(first.eventPoints).toBe(40);
+    const again = win(first);
+    expect(again.coins).toBe(first.coins); // повтор в тот же день — без наград
+    expect(again.eventPoints).toBe(first.eventPoints);
+    expect(again.wins).toBe(first.wins + 1);
+  });
 });

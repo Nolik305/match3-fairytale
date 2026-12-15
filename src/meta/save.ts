@@ -7,6 +7,8 @@ export const ENERGY_MAX = 5;
 export const ENERGY_MS = 120_000;
 export const STREAK_DAYS = 7;
 export const DAY_MS = 86_400_000;
+/** Ивент-уровни стартуют с этого id: по нему сейв отличает их от кампании. */
+export const EVENT_LEVEL_MIN = 9000;
 
 /** Витрина, стрик и ивент считаются по календарным суткам, а не по «24 часам назад». */
 export function dayIndex(now = Date.now()): number {
@@ -41,6 +43,10 @@ export interface MetaState {
   chests: number[];
   streak: number;
   dailyAt: number | null;
+  /** День, в который уже крутили бесплатное колесо. */
+  wheelDay: number | null;
+  /** День ивент-уровня, пройденного сегодня: повторный запуск не даёт наград. */
+  eventLevelDay: number | null;
   passXp: number;
   passClaimed: number[];
   passPremium: boolean;
@@ -72,6 +78,8 @@ export function defaultMeta(now = Date.now()): MetaState {
     chests: [],
     streak: 0,
     dailyAt: null,
+    wheelDay: null,
+    eventLevelDay: null,
     passXp: 0,
     passClaimed: [],
     passPremium: false,
@@ -159,6 +167,12 @@ export type MetaAction =
   | { t: "claimDaily"; day: number; coins: number; gems: number; booster?: string; streak: number }
   | { t: "claimPass"; tier: number; coins: number; gems: number; booster?: string; premium?: boolean }
   | { t: "claimEvent"; step: number; coins: number; gems: number; booster?: string; eventId: string }
+  | {
+      t: "spinWheel";
+      free: boolean;
+      gemsCost: number;
+      prize: { coins?: number; gems?: number; booster?: string; energy?: boolean };
+    }
   | { t: "watchAd"; coins: number }
   | { t: "share"; coins: number }
   | { t: "seenPromo"; id: string }
@@ -175,22 +189,30 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       return recoverEnergy(next, now);
     case "win": {
       const { levelId, stars, score, cascade } = action.result;
+      const isEvent = levelId >= EVENT_LEVEL_MIN;
+      // Повтор ивент-уровня в тот же день: звёзды и счёт пишутся, награды — нет.
+      const repeat = isEvent && state.eventLevelDay === dayIndex(now);
       const best = Math.max(next.stars[levelId] ?? 0, stars);
       next.stars = { ...next.stars, [levelId]: best };
-      next.coins += action.coins;
-      next.gems += action.gems;
-      next.passXp += action.xp;
-      // Новый цикл ивента обнуляет лестницу: очки прошлого марафона не переедают новый.
-      if (next.eventId !== action.eventId) {
-        next.eventId = action.eventId;
-        next.eventPoints = 0;
-        next.eventClaimed = [];
+      if (!repeat) {
+        next.coins += action.coins;
+        next.gems += action.gems;
+        next.passXp += action.xp;
+        // Новый цикл ивента обнуляет лестницу: очки прошлого марафона не переедают новый.
+        if (next.eventId !== action.eventId) {
+          next.eventId = action.eventId;
+          next.eventPoints = 0;
+          next.eventClaimed = [];
+        }
+        next.eventPoints += action.eventPoints;
       }
-      next.eventPoints += action.eventPoints;
       next.wins += 1;
       next.totalScore += score;
       next.bestCascade = Math.max(next.bestCascade, cascade);
-      next.level = Math.max(next.level, Math.min(LEVELS.length, levelId + 1));
+      // Ивент-уровень (id >= EVENT_LEVEL_MIN) не двигает кампанию: иначе одна
+      // победа на ежедневном уровне открыла бы весь терем.
+      if (isEvent) next.eventLevelDay = dayIndex(now);
+      else next.level = Math.max(next.level, Math.min(LEVELS.length, levelId + 1));
       return next;
     }
     case "spendEnergy":
@@ -246,6 +268,27 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.coins += action.coins;
       next.gems += action.gems;
       if (action.booster) next.boosts = { ...next.boosts, [action.booster]: (next.boosts[action.booster] ?? 0) + 1 };
+      return next;
+    }
+    case "spinWheel": {
+      const today = dayIndex(now);
+      if (action.free) {
+        // Второй «бесплатный» за сутки — отказ, а не тихая покупка: редьюсер
+        // не доверяет тому, что UI посчитал спин свободным.
+        if (next.wheelDay === today) return state;
+        next.wheelDay = today;
+      } else {
+        if (next.gems < action.gemsCost) return state;
+        next.gems -= action.gemsCost;
+      }
+      next.coins += action.prize.coins ?? 0;
+      next.gems += action.prize.gems ?? 0;
+      if (action.prize.booster)
+        next.boosts = { ...next.boosts, [action.prize.booster]: (next.boosts[action.prize.booster] ?? 0) + 1 };
+      if (action.prize.energy) {
+        next.energy = ENERGY_MAX;
+        next.energyAt = now;
+      }
       return next;
     }
     case "watchAd":

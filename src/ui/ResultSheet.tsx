@@ -28,6 +28,9 @@ export function WinSheet({
   onNext,
   onHome,
   onReplay,
+  subtitle,
+  finalLabel,
+  hideReward,
 }: {
   levelId: number;
   stars: number;
@@ -38,6 +41,11 @@ export function WinSheet({
   onNext: () => void;
   onHome: () => void;
   onReplay: () => void;
+  /** Чем заменить «уровень N» в подзаголовке (ивент-дни считают по-своему). */
+  subtitle?: string;
+  finalLabel?: string;
+  /** Ивент уже пройден сегодня: награду не показываем — редьюсер её и не выдал. */
+  hideReward?: boolean;
 }) {
   const { dispatch } = useMeta();
   const [doubled, setDoubled] = useState(false);
@@ -45,22 +53,24 @@ export function WinSheet({
     <Sheet title="Уровень пройден!" onClose={onHome}>
       <Stars count={stars} />
       <p className="mb-3 text-center text-[15px] font-black text-gold-2">
-        {score.toLocaleString("ru-RU")} очков · уровень {levelId}
+        {score.toLocaleString("ru-RU")} очков · {subtitle ?? `уровень ${levelId}`}
       </p>
-      <div className="mb-4 flex justify-center gap-3">
-        <div className="card flex items-center gap-2 px-3 py-2">
-          <Icon kind="coin" px={28} />
-          <span className="text-[18px] font-black text-gold-2">+{doubled ? coins * 2 : coins}</span>
-        </div>
-        {gems > 0 && (
+      {!hideReward && (
+        <div className="mb-4 flex justify-center gap-3">
           <div className="card flex items-center gap-2 px-3 py-2">
-            <Icon kind="gem" px={28} />
-            <span className="text-[18px] font-black text-sky">+{gems}</span>
+            <Icon kind="coin" px={28} />
+            <span className="text-[18px] font-black text-gold-2">+{doubled ? coins * 2 : coins}</span>
           </div>
-        )}
-      </div>
+          {gems > 0 && (
+            <div className="card flex items-center gap-2 px-3 py-2">
+              <Icon kind="gem" px={28} />
+              <span className="text-[18px] font-black text-sky">+{gems}</span>
+            </div>
+          )}
+        </div>
+      )}
       <div className="flex flex-col gap-2">
-        {!doubled && (
+        {!doubled && !hideReward && (
           <button
             className="btn btn-mint"
             onClick={async () => {
@@ -80,7 +90,7 @@ export function WinSheet({
           </button>
         ) : (
           <button className="btn btn-gold btn-lg" onClick={onHome}>
-            Кампания пройдена!
+            {finalLabel ?? "Кампания пройдена!"}
           </button>
         )}
         <div className="flex gap-2">

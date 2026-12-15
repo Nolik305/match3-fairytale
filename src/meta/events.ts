@@ -1,4 +1,5 @@
-import { DAY_MS, STREAK_DAYS, dayIndex } from "./save";
+import { DAY_MS, EVENT_LEVEL_MIN, STREAK_DAYS, dayIndex } from "./save";
+import type { LevelDef, TileKind } from "../game/types";
 
 export { DAY_MS, dayIndex };
 
@@ -73,8 +74,8 @@ export interface EventStep {
   label: string;
 }
 
-/** «Сказочный марафон»: ladder на очки за победы, цикл — три дня. */
-export const EVENT_DAYS = 3;
+/** «Сказочный марафон»: ladder на очки за победы, цикл — неделя, как гонки в жанре. */
+export const EVENT_DAYS = 7;
 export const EVENT_NAME = "Сказочный марафон";
 
 export function eventId(seed = dayIndex()): string {
@@ -97,13 +98,57 @@ export function eventSteps(count = 6): EventStep[] {
   }));
 }
 
-/** Боты в таблице лидеров: пустой рейтинг выглядит мёртвым, а реальный — нужен сервер. */
-export function eventRivalScores(seed = dayIndex(), count = 7): { name: string; score: number }[] {
+/**
+ * Боты в таблице лидеров: пустой рейтинг выглядит мёртвым, а реальный — нужен
+ * сервер. Имена привязаны к циклу (не к дню — иначе соперники менялись бы на
+ * глазах), а очки нарастают внутри недели: к выходным лидер набирает максимум,
+ * и гонка выглядит гонкой, а не застывшей таблицей.
+ */
+export function eventRivalScores(seed = Math.floor(dayIndex() / EVENT_DAYS), count = 7, now = Date.now()): { name: string; score: number }[] {
   const names = ["Марфуша", "Илейка", "Василиса", "Кощюшка", "Совёнок", "Лесун", "Русалка", "Байун"];
+  const progress = (now % (EVENT_DAYS * DAY_MS)) / (EVENT_DAYS * DAY_MS);
   return Array.from({ length: count }, (_, i) => ({
     name: names[(seed + i * 3) % names.length],
-    score: 1400 - i * 130 - ((seed * 37 + i * 91) % 90),
+    score: Math.round((1500 - i * 130 - ((seed * 37 + i * 91) % 90)) * progress),
   }));
+}
+
+/**
+ * Ивент-уровни стартуют с EVENT_LEVEL_MIN: «Ежедневный терем» — один уровень на
+ * сутки, состав deterministic от дня, как витрина. Победа даёт очки марафона,
+ * но не двигает кампанию (страж в редьюсере).
+ */
+const EVENT_LEVEL_NAMES = ["Терем-теремок", "Кощеева пещера", "Царский сад", "Бабья избушка", "Стеклянный гор"];
+
+export function eventLevel(now = Date.now()): LevelDef {
+  const day = dayIndex(now);
+  const pick = (salt: number, m: number) => (day * 31 + salt * 17 + 7) % m;
+  const kinds: TileKind[] = ["apple", "rose", "potion", "key", "mirror"];
+  const target = kinds[pick(1, kinds.length)];
+  const seen = new Set<string>();
+  const cells: [number, number][] = [];
+  for (let k = 0; k < 8 && cells.length < 6; k++) {
+    const at: [number, number] = [1 + pick(k + 2, 6), 1 + pick(k + 9, 6)];
+    const key = `${at[0]}:${at[1]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cells.push(at);
+  }
+  return {
+    id: EVENT_LEVEL_MIN + (day % 1000),
+    chapter: 1,
+    name: EVENT_LEVEL_NAMES[pick(0, EVENT_LEVEL_NAMES.length)],
+    rows: 8,
+    cols: 8,
+    moves: 24,
+    kinds,
+    objectives: [
+      { type: "collect", kind: target, count: 26 },
+      { type: "blocker", kind: "ice", count: cells.length },
+    ],
+    blockers: [{ kind: "ice", cells }],
+    hint: "Ежедневный уровень: обновится вместе с даром фей",
+  };
 }
 
 export interface Offer {
@@ -207,9 +252,58 @@ export function dailyPromos(seed = dayIndex()): { id: string; title: string; sub
     { title: "Кощеев сундук", sub: "Двойные кристаллы", icon: "ic_gift", tone: "gold" },
     { title: "Стрельная россыпь", sub: "Молотки почём зря", icon: "ic_hammer", tone: "mint" },
     { title: "Проход в терем", sub: "Премиум-награды", icon: "ic_star", tone: "sky" },
+    { title: "Колесо фей", sub: "Кручение каждый день", icon: "ic_bolt", tone: "gold" },
   ];
   return [0, 1].map((i) => {
     const at = (seed + i * 3) % pool.length;
     return { id: `${eventId(seed)}:promo:${at}`, ...pool[at] };
   });
+}
+
+/* ── Колесо фортуны ─────────────────────────────────────────────────────── */
+
+export const WHEEL_SECTIONS = 8;
+/** Бесплатный спин — раз в сутки; повторные кручения стоят кристаллы. */
+export const WHEEL_SPIN_GEMS = 3;
+
+export interface WheelPrize {
+  label: string;
+  icon: string;
+  /** Относительный вес сектора: джекпот выпадет редко, монеты — часто. */
+  weight: number;
+  coins?: number;
+  gems?: number;
+  booster?: string;
+  energy?: boolean;
+}
+
+/**
+ * Секторы на сегодня: состав стабильный, а бустеры в двух секторах меняются
+ * вместе с днём — как витрина магазина. Порядок фиксирован, чтобы колесо
+ * не «прыгало» между спинами одного дня.
+ */
+export function wheelPrizes(seed = dayIndex()): WheelPrize[] {
+  const b1 = DAILY_BOOSTERS[seed % DAILY_BOOSTERS.length];
+  const b2 = DAILY_BOOSTERS[(seed + 3) % DAILY_BOOSTERS.length];
+  return [
+    { label: "100", icon: "coin", weight: 22, coins: 100 },
+    { label: "♥", icon: "energy", weight: 14, energy: true },
+    { label: "◆2", icon: "gem", weight: 12, gems: 2 },
+    { label: "Бустер", icon: b1 === "hammer" ? "hammer" : "bolt", weight: 12, booster: b1 },
+    { label: "250", icon: "coin", weight: 18, coins: 250 },
+    { label: "◆4", icon: "gem", weight: 8, gems: 4 },
+    { label: "Бустер", icon: b2 === "hammer" ? "hammer" : "bolt", weight: 10, booster: b2 },
+    { label: "600", icon: "chest", weight: 4, coins: 600, gems: 3 },
+  ];
+}
+
+/** Выбор сектора по числу 0..1 с учётом весов — чистая функция, тестируется без DOM. */
+export function pickWheelIndex(r: number, prizes = wheelPrizes()): number {
+  const total = prizes.reduce((s, p) => s + p.weight, 0);
+  let x = Math.min(0.999999, Math.max(0, r)) * total;
+  for (let i = 0; i < prizes.length; i++) {
+    x -= prizes[i].weight;
+    if (x < 0) return i;
+  }
+  return prizes.length - 1;
 }

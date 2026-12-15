@@ -3,18 +3,20 @@ import mapTrails from "./mapTrails.json";
 import { CHAPTERS, levelsOfChapter } from "../game/levels";
 import type { LevelDef } from "../game/types";
 import { chests } from "../meta/economy";
-import { totalStars } from "../meta/save";
-import { dailyPromos } from "../meta/events";
+import { totalStars, dayIndex } from "../meta/save";
+import { showLeaderBoard } from "../platform/vk";
+import { dailyPromos, eventLevel } from "../meta/events";
 import { useMeta } from "../meta/useMeta";
 import { DailySheet } from "./sheets/DailySheet";
 import { EventSheet } from "./sheets/EventSheet";
 import { PassSheet } from "./sheets/PassSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
 import { ShopSheet } from "./sheets/ShopSheet";
+import { WheelSheet } from "./sheets/WheelSheet";
 import { Icon } from "./Sprite";
 import { TopBar } from "./TopBar";
 
-type Open = null | "daily" | "shop" | "event" | "pass" | "settings";
+type Open = null | "daily" | "shop" | "event" | "pass" | "settings" | "wheel";
 
 /** Отступ первой фишки тропы: под шапкой главы (73px) остаётся зазор. */
 const TRAIL_TOP = 96;
@@ -307,9 +309,21 @@ function Action({
 export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
   const { state, dispatch } = useMeta();
   const [open, setOpen] = useState<Open>(null);
+  const [lbNote, setLbNote] = useState<string | null>(null);
   const stars = totalStars(state);
   const dailyAvailable = !state.dailyAt || new Date(state.dailyAt).toDateString() !== new Date().toDateString();
+  const wheelFree = state.wheelDay !== dayIndex();
+  const eventTodo = state.eventLevelDay !== dayIndex();
   const gifts = chests().filter((c) => c.starsAt <= stars + 15).slice(0, 5);
+
+  /** Нативное окно VK: вне контейнера или при выключенном лидерборде — подсказка. */
+  function openLeaders() {
+    void showLeaderBoard(state.totalScore).then((ok) => {
+      if (ok) return;
+      setLbNote("Лидерборд доступен внутри VK и должен быть включён в настройках приложения.");
+      window.setTimeout(() => setLbNote(null), 4000);
+    });
+  }
 
   return (
     <div className="flex h-dvh flex-col">
@@ -327,13 +341,19 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
             onAddEnergy={() => setOpen("shop")}
           />
         </div>
-        <div className="mt-2 grid grid-cols-5 gap-2">
+        <div className="mt-2 grid grid-cols-4 gap-2">
           <Action icon="gift" label="Ежедневка" badge={dailyAvailable} onClick={() => setOpen("daily")} tone="candy" />
-          <Action icon="chest" label="Магазин" onClick={() => setOpen("shop")} />
+          <Action glyph="◉" label="Колесо" badge={wheelFree} onClick={() => setOpen("wheel")} tone="gold" />
           <Action icon="trophy" label="Ивент" badge onClick={() => setOpen("event")} tone="mint" />
           <Action icon="star" label="Пропуск" badge={state.passPremium === false} onClick={() => setOpen("pass")} tone="sky" />
+          <Action icon="chest" label="Магазин" onClick={() => setOpen("shop")} />
+          <Action icon="moves" label="Терем дня" badge={eventTodo} onClick={() => onPlay(eventLevel())} tone="candy" />
+          <Action glyph="VK" label="Лидеры" onClick={openLeaders} tone="sky" />
           <Action glyph="⚙" label="Настройки" onClick={() => setOpen("settings")} />
         </div>
+        {lbNote && (
+          <p className="mt-2 rounded-2xl bg-white/70 px-3 py-2 text-[12px] font-bold text-ink shadow-sm">{lbNote}</p>
+        )}
       </header>
 
       <div className="no-scroll mt-2 flex shrink-0 gap-2 overflow-x-auto px-3 pb-1">
@@ -370,7 +390,9 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
             className="hot-ring relative flex w-[186px] shrink-0 items-center gap-2 overflow-hidden rounded-[22px] px-3 py-2 text-left"
             onClick={() => {
               dispatch({ t: "seenPromo", id: promo.id });
-              setOpen(promo.icon === "ic_trophy" ? "event" : promo.icon === "ic_star" ? "pass" : "shop");
+              setOpen(
+                promo.icon === "ic_trophy" ? "event" : promo.icon === "ic_star" ? "pass" : promo.icon === "ic_bolt" ? "wheel" : "shop",
+              );
             }}
           >
             <Icon kind={promo.icon.replace(/^ic_/, "")} px={34} />
@@ -400,6 +422,7 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
       {open === "shop" && <ShopSheet onClose={() => setOpen(null)} />}
       {open === "event" && <EventSheet onClose={() => setOpen(null)} />}
       {open === "pass" && <PassSheet onClose={() => setOpen(null)} />}
+      {open === "wheel" && <WheelSheet onClose={() => setOpen(null)} />}
       {open === "settings" && <SettingsSheet onClose={() => setOpen(null)} />}
     </div>
   );

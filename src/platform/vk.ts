@@ -65,6 +65,25 @@ export function isVK(): boolean {
   return inVK;
 }
 
+/**
+ * Нативный лидерборд VK: контейнер сам хранит рекорды игроков и рисует вкладки
+ * «Глобальный» / «Друзья» / «Боты» — свой бэкенд под таблицу не нужен. Метод
+ * существует только внутри VK и требует включённого лидерборда в настройках
+ * приложения; вне контейнера или при отказе возвращаем false, чтобы UI показал
+ * подсказку, а не пустоту.
+ */
+export async function showLeaderBoard(userResult: number): Promise<boolean> {
+  if (!inVK || !bridge.supports("VKWebAppShowLeaderBoardBox")) return false;
+  try {
+    const res = await bridge.send("VKWebAppShowLeaderBoardBox", {
+      user_result: Math.max(0, Math.floor(userResult)),
+    });
+    return !!res.success;
+  } catch {
+    return false;
+  }
+}
+
 /** Шаринг: в VK — системное окно отправки, вне — Web Share, иначе ничего. */
 export async function share(title: string, text: string, link = APP_LINK): Promise<void> {
   if (inVK) {
