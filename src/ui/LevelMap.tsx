@@ -3,9 +3,9 @@ import mapTrails from "./mapTrails.json";
 import { CHAPTERS, levelsOfChapter } from "../game/levels";
 import type { LevelDef } from "../game/types";
 import { chests } from "../meta/economy";
-import { totalStars, dayIndex } from "../meta/save";
+import { checkInToday, totalStars, dayIndex } from "../meta/save";
 import { showLeaderBoard } from "../platform/vk";
-import { dailyPromos, eventLevel } from "../meta/events";
+import { dailyPromos, eventLevel, passTiers, tierForXp } from "../meta/events";
 import { useMeta } from "../meta/useMeta";
 import { DailySheet } from "./sheets/DailySheet";
 import { EventSheet } from "./sheets/EventSheet";
@@ -311,7 +311,18 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
   const [open, setOpen] = useState<Open>(null);
   const [lbNote, setLbNote] = useState<string | null>(null);
   const stars = totalStars(state);
-  const dailyAvailable = !state.dailyAt || new Date(state.dailyAt).toDateString() !== new Date().toDateString();
+  // Бейдж «Ежедневки» — только то, что реально взять сейчас: готовое задание,
+  // сундук за все три или бесплатный сегодняшний слот календаря.
+  const dailyReady =
+    state.quests.some((q) => q.done && !q.claimed) ||
+    (state.quests.length > 0 && state.quests.every((q) => q.claimed) && state.questChestDay !== dayIndex()) ||
+    !state.checkInDone.includes(checkInToday());
+  const passLevel = tierForXp(state.passXp);
+  const passReady =
+    !state.passPremium ||
+    passTiers().some(
+      (t) => t.tier <= passLevel && (!state.passClaimed.includes(t.tier) || (state.passPremium && !state.passClaimed.includes(-t.tier))),
+    );
   const wheelFree = state.wheelDay !== dayIndex();
   const eventTodo = state.eventLevelDay !== dayIndex();
   const gifts = chests().filter((c) => c.starsAt <= stars + 15).slice(0, 5);
@@ -342,10 +353,10 @@ export function LevelMap({ onPlay }: { onPlay: (level: LevelDef) => void }) {
           />
         </div>
         <div className="mt-2 grid grid-cols-4 gap-2">
-          <Action icon="gift" label="Ежедневка" badge={dailyAvailable} onClick={() => setOpen("daily")} tone="candy" />
+          <Action icon="gift" label="Ежедневка" badge={dailyReady} onClick={() => setOpen("daily")} tone="candy" />
           <Action glyph="◉" label="Колесо" badge={wheelFree} onClick={() => setOpen("wheel")} tone="gold" />
           <Action icon="trophy" label="Ивент" badge onClick={() => setOpen("event")} tone="mint" />
-          <Action icon="star" label="Пропуск" badge={state.passPremium === false} onClick={() => setOpen("pass")} tone="sky" />
+          <Action icon="star" label="Сезон" badge={passReady} onClick={() => setOpen("pass")} tone="sky" />
           <Action icon="chest" label="Магазин" onClick={() => setOpen("shop")} />
           <Action icon="moves" label="Терем дня" badge={eventTodo} onClick={() => onPlay(eventLevel())} tone="candy" />
           <Action glyph="VK" label="Лидеры" onClick={openLeaders} tone="sky" />

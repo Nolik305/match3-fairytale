@@ -1,66 +1,155 @@
-import { dailyTable, nextStreak } from "../../meta/events";
-import { STREAK_DAYS } from "../../meta/save";
+import { CHECKIN_CATCHUP, checkInTable } from "../../meta/events";
+import { checkInToday, dayIndex } from "../../meta/save";
+import { QUEST_CHEST } from "../../meta/quests";
 import { useMeta } from "../../meta/useMeta";
-import { Icon } from "../Sprite";
+import { Icon, ObjectiveIcon } from "../Sprite";
 import { Sheet } from "../Sheet";
 
-/** Календарь стрика: семь дней, на седьмой — щедрая награда, дальше цикл заново. */
+/**
+ * Ежедневка жанра: три задания из реального геймплея + недельный календарь
+ * входов. Пропущенный слот догоняется монетами, а не сгорает — за это
+ * Royal Match хвалят, за это же держат серию.
+ */
 export function DailySheet({ onClose }: { onClose: () => void }) {
   const { state, dispatch } = useMeta();
-  const table = dailyTable();
-  const claimedToday = !!state.dailyAt && new Date(state.dailyAt).toDateString() === new Date().toDateString();
-  const day = Math.min(STREAK_DAYS, Math.max(1, claimedToday ? state.streak : nextStreak(state.streak, state.dailyAt)));
-  const prize = table[day - 1];
+  const table = checkInTable();
+  const today = checkInToday();
+  const doneCount = state.quests.filter((q) => q.claimed).length;
+  const chestOpen = state.quests.length > 0 && doneCount === state.quests.length;
+  const chestTaken = state.questChestDay === dayIndex();
+
+  const takeCheckIn = (day: number, cost: number): void => {
+    const r = table[day - 1];
+    dispatch({ t: "claimCheckIn", day, coins: r.coins, gems: r.gems, booster: r.booster, count: r.count, cost });
+  };
 
   return (
-    <Sheet title="Подарок сказочника" tone="candy" onClose={onClose}>
-      <p className="mb-3 text-[14px] opacity-80">Заходи каждый день: на седьмой день — призовой набор.</p>
-      <div className="mb-4 grid grid-cols-4 gap-2">
-        {table.map((p) => {
-          const isToday = p.day === day;
-          const taken = p.day < day || (claimedToday && p.day === day);
+    <Sheet title="Дельце на сегодня" tone="candy" wide onClose={onClose}>
+      <p className="mb-3 text-[14px] opacity-80">Три задания на день: прогресс идёт с любого забега, даже проигранного.</p>
+
+      <div className="mb-3 flex flex-col gap-2">
+        {state.quests.map((q) => (
+          <div
+            key={q.id}
+            className={`flex items-center gap-2 rounded-[20px] border-2 p-2 ${
+              q.claimed ? "border-mint/60 bg-mint/15" : q.done ? "border-gold/70 bg-gold/10 hot-ring" : "border-white/70 bg-white/60"
+            }`}
+          >
+            <ObjectiveIcon texture={q.texture} px={38} />
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-black leading-tight">{q.label}</div>
+              <div className="mt-1 flex items-center gap-2">
+                <div className="bar h-2 flex-1">
+                  <i style={{ width: `${Math.min(100, (q.progress / q.target) * 100)}%` }} />
+                </div>
+                <span className="text-[11px] font-black opacity-75">
+                  {Math.min(q.progress, q.target)}/{q.target}
+                </span>
+              </div>
+            </div>
+            <div className="flex w-[86px] shrink-0 flex-col items-end gap-0.5">
+              <span className="flex items-center gap-1 text-[11px] font-black text-gold-2">
+                <Icon kind="coin" px={18} />
+                {q.coins}
+              </span>
+              <span className="flex items-center gap-1 text-[11px] font-black opacity-80">
+                <Icon kind="star" px={16} />
+                {q.xp} опы
+              </span>
+              {q.gems > 0 && (
+                <span className="flex items-center gap-1 text-[11px] font-black text-sky">
+                  <Icon kind="gem" px={16} />
+                  {q.gems}
+                </span>
+              )}
+              {q.claimed ? (
+                <span className="text-[12px] font-black text-mint">Забрано ✓</span>
+              ) : q.done ? (
+                <button className="btn btn-gold px-3 py-1 text-[12px] btn-ready" onClick={() => dispatch({ t: "claimQuest", id: q.id })}>
+                  Взять
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div
+        className={`mb-4 flex items-center gap-3 rounded-[20px] border-2 p-3 ${
+          chestTaken ? "border-mint/60 bg-mint/15" : chestOpen ? "border-gold/70 bg-gold/10 hot-ring" : "border-white/70 bg-white/60"
+        }`}
+      >
+        <Icon kind="chest" px={44} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-black">{QUEST_CHEST.label}</div>
+          <div className="text-[12px] opacity-75">
+            За все три задания · {QUEST_CHEST.coins} монет + {QUEST_CHEST.gems}◆ + {QUEST_CHEST.xp} опы
+          </div>
+        </div>
+        {chestTaken ? (
+          <span className="shrink-0 text-[12px] font-black text-mint">Открыт</span>
+        ) : (
+          <button className="btn btn-gold shrink-0 px-3 py-2 text-[13px]" disabled={!chestOpen} onClick={() => dispatch({ t: "claimQuestChest" })}>
+            {chestOpen ? "Открыть" : `${doneCount}/3`}
+          </button>
+        )}
+      </div>
+
+      <div className="mb-1 text-[13px] font-black uppercase tracking-wide opacity-70">Календарь входов</div>
+      <p className="mb-2 text-[12px] opacity-70">Сегодняшний день — бесплатно. Пропущенный можно догнать за {CHECKIN_CATCHUP} монет, серия не сгорает.</p>
+      <div className="no-scroll mb-2 flex gap-2 overflow-x-auto pb-1">
+        {table.map((r) => {
+          const taken = state.checkInDone.includes(r.day);
+          const isToday = r.day === today;
+          const past = r.day < today;
           return (
             <div
-              key={p.day}
-              className={`flex flex-col items-center gap-1 rounded-[18px] border-2 p-2 ${
-                taken ? "border-mint/60 bg-mint/15 opacity-60" : isToday ? "hot-ring" : "border-white/70 bg-white/60"
+              key={r.day}
+              className={`flex w-[78px] shrink-0 flex-col items-center gap-1 rounded-[18px] border-2 p-2 ${
+                taken ? "border-mint/60 bg-mint/15" : isToday ? "border-gold/70 bg-white/80 hot-ring" : past ? "border-candy/40 bg-white/60" : "border-white/70 bg-white/50 opacity-60"
               }`}
             >
-              <span className="text-[11px] font-black opacity-70">День {p.day}</span>
-              <Icon kind="coin" px={26} />
-              <span className="text-[12px] font-black text-gold-2">{p.coins}</span>
-              {p.gems > 1 && (
-                <>
-                  <Icon kind="gem" px={22} />
-                  <span className="text-[11px] font-black text-sky">{p.gems} ◆</span>
-                </>
+              <span className="text-[10px] font-black uppercase opacity-70">{isToday ? "Сегодня" : `День ${r.day}`}</span>
+              {r.coins > 0 && (
+                <span className="flex items-center gap-1 text-[11px] font-black text-gold-2">
+                  <Icon kind="coin" px={18} />
+                  {r.coins}
+                </span>
               )}
-              {p.booster && (
-                <>
-                  <Icon kind={p.booster} px={24} />
-                  <span className="text-[10px] opacity-80">бустер</span>
-                </>
+              {r.gems > 0 && (
+                <span className="flex items-center gap-1 text-[11px] font-black text-sky">
+                  <Icon kind="gem" px={16} />
+                  {r.gems}
+                </span>
+              )}
+              {r.booster && (
+                <span className="flex items-center gap-0.5">
+                  <Icon kind={r.booster} px={24} />
+                  <span className="text-[10px] font-black">×{r.count}</span>
+                </span>
+              )}
+              {taken ? (
+                <span className="text-[12px] font-black text-mint">✓</span>
+              ) : isToday ? (
+                <button className="btn btn-gold w-full px-1 py-1 text-[11px]" onClick={() => takeCheckIn(r.day, 0)}>
+                  Забрать
+                </button>
+              ) : past ? (
+                <button
+                  className="btn btn-candy w-full px-1 py-1 text-[11px]"
+                  disabled={state.coins < CHECKIN_CATCHUP}
+                  onClick={() => takeCheckIn(r.day, CHECKIN_CATCHUP)}
+                >
+                  Догнать · {CHECKIN_CATCHUP}
+                </button>
+              ) : (
+                <span className="text-[12px] opacity-50">🔒</span>
               )}
             </div>
           );
         })}
       </div>
-      <button
-        className="btn btn-gold btn-lg w-full btn-ready"
-        disabled={claimedToday}
-        onClick={() =>
-          dispatch({
-            t: "claimDaily",
-            day,
-            coins: prize.coins,
-            gems: prize.gems,
-            booster: prize.booster,
-            streak: day >= STREAK_DAYS ? 1 : day + (claimedToday ? 0 : 1),
-          })
-        }
-      >
-        {claimedToday ? "Уже забрано" : `Забрать день ${day}`}
-      </button>
+      <div className="text-center text-[11px] opacity-55">Задания обновляются после полуночи.</div>
     </Sheet>
   );
 }

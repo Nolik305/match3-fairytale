@@ -7,6 +7,7 @@ import type { BoosterKind, Cell, GameEvent, LevelDef, Pos, RunState, SpecialKind
 import { attachGlow, banner, beamSweep, blast, buildFxAnims, burstFor, charge, flash, FX, FX_SLOW, pop, ring, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
 import { arcPoint, entryRow, moveMs, pocketAppearMs, SPECIAL_SCALE, swapArc, swapOffset, swapScale, TILE_SCALE } from "./motion";
 import type { Point } from "./motion";
+import { emptyRunStats, type RunStats } from "../meta/quests";
 
 export interface Hud {
   movesLeft: number;
@@ -23,6 +24,8 @@ export interface RunFinished {
   score: number;
   cascade: number;
   movesLeft: number;
+  /** Собрано за забег: задания считаются и по проигранным забегам. */
+  stats: RunStats;
 }
 
 export interface GameData {
@@ -135,6 +138,12 @@ export class GameScene extends Phaser.Scene {
   private colBurnt = new Map<number, number>();
   private cb: GameData = { level: null as unknown as LevelDef };
 
+  /**
+   * Скидки событий в счётчик заданий: run.events вычищается перед каждым ходом,
+   * поэтому накапливаем здесь, пока replay ещё видит полный список.
+   */
+  private qstats: RunStats = emptyRunStats();
+
   init(data: GameData): void {
     this.cb = data;
   }
@@ -197,6 +206,7 @@ export class GameScene extends Phaser.Scene {
   };
 
   private resetRunState(): void {
+    this.qstats = emptyRunStats();
     this.busy = false;
     this.ended = false;
     this.selection = null;
@@ -782,6 +792,7 @@ export class GameScene extends Phaser.Scene {
           score: this.run.score,
           cascade: this.run.cascade,
           movesLeft: this.run.movesLeft,
+          stats: this.qstats,
         }),
       );
     }
@@ -849,7 +860,32 @@ export class GameScene extends Phaser.Scene {
    * События идут в причинном порядке движка: сначала свершение, потом падение.
    * Каждый такт каскада слегка ускоряется — иначе пятый каскад выглядит тормозом.
    */
+  private tallyStats(events: GameEvent[]): void {
+    const s = this.qstats;
+    for (const e of events) {
+      switch (e.t) {
+        case "clear":
+          for (const c of e.cells) if (c.kind) s.collected[c.kind] = (s.collected[c.kind] ?? 0) + 1;
+          s.bestCascade = Math.max(s.bestCascade, e.cascade);
+          break;
+        case "blocker":
+          if (e.destroyed) s.blockers += 1;
+          break;
+        case "specialFire":
+          s.specials += 1;
+          break;
+        case "booster":
+          s.boosters += 1;
+          break;
+        case "win":
+          s.won = true;
+          break;
+      }
+    }
+  }
+
   private async replay(events: GameEvent[]): Promise<void> {
+    this.tallyStats(events);
     let pendingScore = 0;
     let scorePos: Pos | null = null;
     const popScore = (delta: number, at: Pos): void => {

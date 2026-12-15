@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { dailyOffers, eventSteps, nextStreak, passTiers, tierForXp } from "./events";
+import { dailyOffers, eventSteps, passTiers, tierForXp } from "./events";
 import { canBuy, chestReady, chests, winReward } from "./economy";
+import { applyRunStats, dailyQuests, emptyRunStats, QUEST_CHEST } from "./quests";
 import {
   DAY_MS,
   ENERGY_MAX,
   ENERGY_MS,
+  SEASON_DAYS,
+  checkInToday,
   dayIndex,
   defaultMeta,
   loadMeta,
   msToNextEnergy,
   normalize,
   reduce,
+  seasonIdOf,
   totalStars,
 } from "./save";
 
@@ -139,15 +143,95 @@ describe("сейв", () => {
     expect(reduce(claimed, { t: "claimPass", tier: 1, coins: 200, gems: 1 }, T0).passClaimed).toEqual([1]);
   });
 
-  it("ежедневная награда не выдаётся дважды в сутки, стрик растёт по дням", () => {
-    const first = reduce(defaultMeta(T0), { t: "claimDaily", day: 1, coins: 100, gems: 1, streak: 1 }, T0);
-    expect(first.coins).toBe(defaultMeta(T0).coins + 100);
-    expect(reduce(first, { t: "claimDaily", day: 1, coins: 100, gems: 1, streak: 1 }, T0).coins).toBe(first.coins);
-    // Сутки считаются по календарю, поэтому база — полночь, а не произвольный момент.
-    const d0 = dayIndex(T0) * DAY_MS;
-    expect(nextStreak(3, d0, d0 + 26 * 3600_000)).toBe(4);
-    expect(nextStreak(3, d0, d0 + 3 * DAY_MS)).toBe(1);
-    expect(nextStreak(7, d0, d0 + DAY_MS)).toBe(1);
+  it("задания дня deterministic, а прогресс капает и с проигранного забега", () => {
+    expect(dailyQuests(123).map((q) => q.id)).toEqual(dailyQuests(123).map((q) => q.id));
+    expect(defaultMeta(T0).quests.map((q) => q.id)).toEqual(dailyQuests(dayIndex(T0)).map((q) => q.id));
+    const quests = dailyQuests(dayIndex(T0));
+    const collect = quests.find((q) => q.kind === "collect");
+    const s = emptyRunStats();
+    if (collect?.tile) s.collected[collect.tile] = 10;
+    s.blockers = 4;
+    s.bestCascade = 3;
+    const moved = applyRunStats(quests, s);
+    for (const q of moved) {
+      const before = quests.find((x) => x.id === q.id)!;
+      if (before.kind === "collect" || before.kind === "blockers") {
+        expect(q.progress).toBe(Math.min(before.target, before.progress + (before.kind === "collect" ? 10 : 4)));
+      }
+      if (before.kind === "cascade") expect(q.progress).toBe(3); // каскад — лучшее, не сумма
+      if (before.kind === "wins") expect(q.progress).toBe(0); // проигранный забег победу не даёт
+    }
+  });
+
+  it("забранное задание не отдаёт награду дважды, сундук — только за все три", () => {
+    let state = {
+      ...defaultMeta(T0),
+      quests: defaultMeta(T0).quests.map((q) => ({ ...q, progress: q.target, done: true })),
+    };
+    const q0 = state.quests[0];
+    const got = reduce(state, { t: "claimQuest", id: q0.id }, T0);
+    expect(got.coins).toBe(state.coins + q0.coins);
+    expect(got.passXp).toBe(state.passXp + q0.xp);
+    expect(reduce(got, { t: "claimQuest", id: q0.id }, T0).coins).toBe(got.coins);
+    // Сундук раньше времени не открывается.
+    expect(reduce(got, { t: "claimQuestChest" }, T0).coins).toBe(got.coins);
+    state = got;
+    for (const q of state.quests.slice(1)) state = reduce(state, { t: "claimQuest", id: q.id }, T0);
+    const chest = reduce(state, { t: "claimQuestChest" }, T0);
+    expect(chest.coins).toBe(state.coins + QUEST_CHEST.coins);
+    expect(reduce(chest, { t: "claimQuestChest" }, T0).coins).toBe(chest.coins);
+  });
+
+  it("календарь: сегодня бесплатно, прошлое — выкупом, дважды нельзя", () => {
+    const today = checkInToday(T0);
+    const base = { ...defaultMeta(T0), coins: 1000 };
+    const took = reduce(base, { t: "claimCheckIn", day: today, coins: 150, gems: 0, count: 1, cost: 0 }, T0);
+    expect(took.checkInDone).toContain(today);
+    expect(took.coins).toBe(base.coins + 150);
+    expect(reduce(took, { t: "claimCheckIn", day: today, coins: 150, gems: 0, count: 1, cost: 0 }, T0).coins).toBe(took.coins);
+    // Будущий слот недоступен.
+    if (today < 7) {
+      expect(reduce(took, { t: "claimCheckIn", day: today + 1, coins: 0, gems: 0, count: 1, cost: 0 }, T0).checkInDone).toEqual(took.checkInDone);
+    }
+    if (today > 1) {
+      // Прошлый день даром не отдаётся и без монет не продаётся.
+      expect(reduce(took, { t: "claimCheckIn", day: today - 1, coins: 0, gems: 0, booster: "hammer", count: 2, cost: 0 }, T0).checkInDone).toEqual(took.checkInDone);
+      const poor = { ...took, coins: 100 };
+      expect(reduce(poor, { t: "claimCheckIn", day: today - 1, coins: 0, gems: 0, booster: "hammer", count: 2, cost: 150 }, T0).checkInDone).toEqual(took.checkInDone);
+      const back = reduce(took, { t: "claimCheckIn", day: today - 1, coins: 0, gems: 0, booster: "hammer", count: 2, cost: 150 }, T0);
+      expect(back.coins).toBe(took.coins - 150);
+      expect(back.boosts.hammer).toBe(took.boosts.hammer + 2);
+    }
+  });
+
+  it("смена сезона обнуляет колонки пропуска, а новый день — задания", () => {
+    const stale = {
+      ...defaultMeta(T0),
+      passXp: 500,
+      passClaimed: [1, -1],
+      passPremium: true,
+    };
+    const nextSeason = (Math.floor(dayIndex(T0) / SEASON_DAYS) + 1) * SEASON_DAYS * DAY_MS;
+    const after = reduce(
+      stale,
+      {
+        t: "win",
+        result: { levelId: 1, stars: 2, score: 1000, cascade: 1 },
+        coins: 0,
+        gems: 0,
+        xp: 100,
+        eventPoints: 0,
+        eventId: "marathon:test",
+      },
+      nextSeason,
+    );
+    expect(after.season).toBe(seasonIdOf(nextSeason));
+    expect(after.passXp).toBe(100);
+    expect(after.passClaimed).toEqual([]);
+    expect(after.passPremium).toBe(false);
+    // Тот же тик — новые задания дня с нулевым прогрессом.
+    expect(after.questDay).toBe(dayIndex(nextSeason));
+    expect(after.quests.every((q) => q.progress === 0 && !q.claimed)).toBe(true);
   });
 
   it("награда за победу растёт со звёздами быстрее, чем с номером уровня", () => {

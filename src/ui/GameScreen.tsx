@@ -53,6 +53,9 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
 
   const finish = useCallback(
     (r: RunFinished) => {
+      // Прогресс заданий капает и с проигранного забега — раньше dispatch, чем
+      // любые награды, чтобы статистика не зависела от исхода.
+      dispatch({ t: "runStats", stats: r.stats });
       if (r.won) {
         const reward = winReward(level.id, r.stars);
         dispatch({ t: "win", result: { levelId: level.id, stars: r.stars, score: r.score, cascade: r.cascade }, eventId: eventId(), ...reward });

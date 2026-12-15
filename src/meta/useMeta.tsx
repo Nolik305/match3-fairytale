@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
-import { defaultMeta, loadMeta, msToNextEnergy, reduce, saveMeta, type MetaAction, type MetaState } from "./save";
+import { DAY_MS, defaultMeta, loadMeta, msToNextEnergy, reduce, saveMeta, type MetaAction, type MetaState } from "./save";
 
 interface MetaApi {
   state: MetaState;
@@ -38,6 +38,13 @@ export function MetaProvider({ children }: { children: ReactNode }) {
     const at = window.setTimeout(() => raw({ t: "tick" }), nextEnergyIn + 50);
     return () => window.clearTimeout(at);
   }, [nextEnergyIn]);
+
+  // Полночь без единого действия тоже должна перекатывать задания и сезон:
+  // тик будит редьюсер, а тот уже делает roll.
+  useEffect(() => {
+    const at = window.setTimeout(() => raw({ t: "tick" }), DAY_MS - (Date.now() % DAY_MS) + 500);
+    return () => window.clearTimeout(at);
+  }, [state.questDay]);
 
   // Ушёл в фон — записываем сейв сразу, вкладку могли закрыть без разгрузки.
   useEffect(() => {

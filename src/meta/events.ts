@@ -1,4 +1,4 @@
-import { DAY_MS, EVENT_LEVEL_MIN, STREAK_DAYS, dayIndex } from "./save";
+import { DAY_MS, EVENT_LEVEL_MIN, SEASON_DAYS, dayIndex, seasonIdOf } from "./save";
 import type { LevelDef, TileKind } from "../game/types";
 
 export { DAY_MS, dayIndex };
@@ -9,33 +9,50 @@ export { DAY_MS, dayIndex };
  * перезагрузку без бэкенда. Семя — день в эпоху 3-суточных циклов.
  */
 
-export interface DailyPrize {
+const DAILY_BOOSTERS = ["hammer", "swap", "shuffle", "preRocket", "moves", "preBomb", "prePrism"] as const;
+
+/* ── Календарь входов ───────────────────────────────────────────────────── */
+
+export interface CheckInDay {
   day: number;
   coins: number;
   gems: number;
   booster?: string;
+  /** Сколько штук бустера кладём: «пара молотков» — это два, не один. */
+  count: number;
   label: string;
 }
 
-const DAILY_BOOSTERS = ["hammer", "swap", "shuffle", "preRocket", "moves", "preBomb", "prePrism"] as const;
+/** Пропущенный день цикла не сжигает стрик — его можно выкупить монетами. */
+export const CHECKIN_CATCHUP = 150;
 
-export function dailyTable(seed = dayIndex()): DailyPrize[] {
-  return Array.from({ length: STREAK_DAYS }, (_, i) => ({
-    day: i + 1,
-    coins: 100 + i * 60,
-    gems: i === 6 ? 10 : i >= 3 ? 3 : 1,
-    booster: i % 2 === 1 || i === 6 ? DAILY_BOOSTERS[(seed + i) % DAILY_BOOSTERS.length] : undefined,
-    label: i === 6 ? "Награда 7-го дня" : `День ${i + 1}`,
-  }));
+/** Недельная таблица: бустеры в чётных днях, щедрая награда на седьмой. */
+export function checkInTable(): CheckInDay[] {
+  return [
+    { day: 1, coins: 150, gems: 0, count: 1, label: "Горсть монет" },
+    { day: 2, coins: 0, gems: 0, booster: "hammer", count: 2, label: "Пара молотков" },
+    { day: 3, coins: 200, gems: 1, count: 1, label: "Колода свопов" },
+    { day: 4, coins: 0, gems: 0, booster: "preRocket", count: 1, label: "Стрела фей" },
+    { day: 5, coins: 260, gems: 2, count: 1, label: "Огненное перо" },
+    { day: 6, coins: 0, gems: 0, booster: "preBomb", count: 1, label: "Кубышка Кощея" },
+    { day: 7, coins: 400, gems: 5, booster: "prePrism", count: 1, label: "Дар фей" },
+  ];
 }
 
-/** Стрик сгорает, если пропустить сутки; на 7-й день цикл начинается заново. */
-export function nextStreak(prev: number, last: number | null, now = Date.now()): number {
-  if (!last) return 1;
-  const gap = dayIndex(now) - dayIndex(last);
-  if (gap === 0) return prev;
-  if (gap === 1) return prev >= STREAK_DAYS ? 1 : prev + 1;
-  return 1;
+/* ── Сезонный боевой пропуск ────────────────────────────────────────────── */
+
+export const SEASON_NAME = "Сказочный сезон";
+export const SEASON_TIERS = 20;
+/** Кристаллы за премиум-колонку: одна покупка на сезон. */
+export const PREMIUM_PASS_PRICE = 15;
+
+export function seasonId(seed = dayIndex()): string {
+  return seasonIdOf(seed * DAY_MS);
+}
+
+export function seasonEndsAt(now = Date.now()): number {
+  const cycle = Math.floor(dayIndex(now) / SEASON_DAYS) + 1;
+  return cycle * SEASON_DAYS * DAY_MS;
 }
 
 export interface PassTier {
@@ -47,22 +64,37 @@ export interface PassTier {
 
 const PASS_STEP = 320;
 
-export function passTiers(count = 10): PassTier[] {
-  return Array.from({ length: count }, (_, i) => ({
-    tier: i + 1,
-    xp: (i + 1) * PASS_STEP,
-    free: { coins: 120 + i * 60, gems: i % 3 === 2 ? 2 : 0, label: "Монеты" },
-    premium: {
-      coins: 400 + i * 150,
-      gems: 3 + (i % 2),
-      booster: DAILY_BOOSTERS[(i * 3) % DAILY_BOOSTERS.length],
-      label: i >= 7 ? "Легендарный набор" : "Набор пропуска",
-    },
-  }));
+/** Двадцать тиров на сезон: пятые — узлы с кристаллами, двадцатый — финал. */
+export function passTiers(count = SEASON_TIERS): PassTier[] {
+  return Array.from({ length: count }, (_, i) => {
+    const n = i + 1;
+    const finale = n === count;
+    return {
+      tier: n,
+      xp: n * PASS_STEP,
+      free: finale
+        ? { coins: 800, gems: 8, label: "Корона сезона" }
+        : { coins: 120 + i * 55, gems: n % 5 === 0 ? 3 : 0, label: "Монеты" },
+      premium: finale
+        ? { coins: 1500, gems: 15, booster: "prePrism", label: "Кощеев сундук" }
+        : {
+            coins: 350 + i * 90,
+            gems: n % 5 === 0 ? 4 : 2,
+            booster: DAILY_BOOSTERS[(i * 3) % DAILY_BOOSTERS.length],
+            label: n % 5 === 0 ? "Реликвия пути" : "Набор пропуска",
+          },
+    };
+  });
 }
 
-export function tierForXp(xp: number, count = 10): number {
+export function tierForXp(xp: number, count = SEASON_TIERS): number {
   return Math.min(count, Math.floor(xp / PASS_STEP));
+}
+
+/** Опыт внутри текущего тира и потолок до следующего — для полосы прогресса. */
+export function tierProgress(xp: number, count = SEASON_TIERS): { level: number; into: number; step: number; maxed: boolean } {
+  const level = tierForXp(xp, count);
+  return { level, into: xp - level * PASS_STEP, step: PASS_STEP, maxed: level >= count };
 }
 
 export interface EventStep {
@@ -223,10 +255,10 @@ const SHOP_POOL: Omit<Offer, "id">[] = [
   },
   {
     kind: "pass",
-    title: "Премиум-пропуск",
-    note: "Открывает награды обеих колонок",
+    title: "Премиум сезона",
+    note: "Открывает премиум-колонку до конца сезона",
     icon: "ic_star",
-    price: { gems: 12 },
+    price: { gems: PREMIUM_PASS_PRICE },
     grant: { premium: true },
     limit: 1,
     hot: true,
