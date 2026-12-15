@@ -10,14 +10,29 @@ let inVK = false;
 export const APP_ID = 54071180;
 export const APP_LINK = `https://vk.com/app${APP_ID}`;
 
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => window.setTimeout(() => reject(new Error("timeout")), ms))]);
+}
+
+/**
+ * Подписанные launch-параметры в URL — верный признак, что мы внутри VK.
+ * На нативных клиентах VKWebAppInit иногда висит молча (проверено на Bezdna
+ * Idle), а параметры при этом на месте.
+ */
+function hasLaunchParams(): boolean {
+  const q = window.location.search + window.location.hash;
+  return /vk_app_id=/.test(q) && /(?:^|[&#])sign=/.test(q);
+}
+
 export async function initVK(): Promise<boolean> {
+  inVK = hasLaunchParams();
   try {
-    await bridge.send("VKWebAppInit");
-    inVK = bridge.supports("VKWebAppGetUserInfo");
+    await withTimeout(bridge.send("VKWebAppInit"), 5000);
+    inVK = true;
   } catch {
-    inVK = false;
+    /* bridge молчит — не повод считать, что мы вне VK: настройки всё равно шлём */
   }
-  if (inVK) await tuneContainer();
+  if (inVK) void tuneContainer().catch(() => undefined);
   return inVK;
 }
 

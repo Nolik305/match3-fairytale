@@ -4,8 +4,8 @@ import App from "./App";
 import { initVK } from "./platform/vk";
 import "./styles/theme.css";
 
-// Мост поднимается до рендера: лоадер VK должен появиться раньше, чем
-// React начнёт монтировать карту.
+// Мост поднимается до рендера: настройки контейнера (свайп-назад, статус-бар)
+// должны вступить раньше, чем React начнёт монтировать карту.
 void initVK();
 
 const boot = document.getElementById("boot");
