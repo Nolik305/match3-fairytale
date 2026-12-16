@@ -66,18 +66,18 @@ export function StartSheet({
           </div>
         ))}
       </div>
-      <div className="mb-3 grid min-w-0 grid-cols-3 gap-2 text-center text-[clamp(10px,3vw,13px)] font-black [overflow-wrap:anywhere]">
-        <div className="card min-w-0 px-[clamp(4px,1.5vw,8px)] py-2">
-          <div className="opacity-70">Ходов</div>
+      <div className="mb-3 grid min-w-0 grid-cols-3 gap-2 text-center text-[clamp(9px,2.5vw,11px)] font-black [overflow-wrap:anywhere]">
+        <div className="card min-w-0 px-[clamp(3px,1.2vw,7px)] py-2">
+          <div className="whitespace-nowrap opacity-70">Ходов</div>
           <div className="text-[clamp(16px,5vw,20px)] text-gold-2">{level.moves}</div>
         </div>
-        <div className="card min-w-0 px-[clamp(4px,1.5vw,8px)] py-2">
-          <div className="opacity-70">★★ если ≤</div>
-          <div className="text-[clamp(16px,5vw,20px)] text-gold-2">{two}</div>
+        <div className="card min-w-0 px-[clamp(3px,1.2vw,7px)] py-2">
+          <div className="whitespace-nowrap opacity-70">Ходов на ★★</div>
+          <div className="text-[clamp(15px,4.6vw,19px)] text-gold-2">≤ {two}</div>
         </div>
-        <div className="card min-w-0 px-[clamp(4px,1.5vw,8px)] py-2">
-          <div className="opacity-70">★★★ если ≤</div>
-          <div className="text-[clamp(16px,5vw,20px)] text-gold-2">{three}</div>
+        <div className="card min-w-0 px-[clamp(3px,1.2vw,7px)] py-2">
+          <div className="whitespace-nowrap opacity-70">Ходов на ★★★</div>
+          <div className="text-[clamp(15px,4.6vw,19px)] text-gold-2">≤ {three}</div>
         </div>
       </div>
       {level.hint && <p className="mb-3 rounded-2xl bg-gold/15 p-3 text-[14px] leading-snug text-gold-2">{level.hint}</p>}

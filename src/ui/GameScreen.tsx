@@ -174,7 +174,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
       <div className="game-hud">
         <div className="hud-plate game-moves" aria-label={`Осталось ходов: ${hud?.movesLeft ?? playLevel.moves}`}>
           <span className="text-[11px] font-black uppercase opacity-70">Ходы</span>
-          <span className={`game-moves-count ${hud && hud.movesLeft <= 5 ? "text-candy" : "text-gold"}`}>
+          <span className={`game-moves-count ${hud && hud.movesLeft <= 5 ? "text-candy-2" : "text-gold-2"}`}>
             {hud?.movesLeft ?? playLevel.moves}
           </span>
         </div>
