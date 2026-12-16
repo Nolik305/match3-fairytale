@@ -1,5 +1,5 @@
 import { DAY_MS, EVENT_LEVEL_MIN, SEASON_DAYS, dayIndex, seasonIdOf } from "./save";
-import type { LevelDef, TileKind } from "../game/types";
+import { BOARD_COLS, BOARD_ROWS, type LevelDef, type TileKind } from "../game/types";
 
 export { DAY_MS, dayIndex };
 
@@ -62,7 +62,7 @@ export interface PassTier {
   premium: { coins: number; gems?: number; booster?: string; label: string };
 }
 
-const PASS_STEP = 320;
+export const PASS_STEP = 320;
 
 /** Двадцать тиров на сезон: пятые — узлы с кристаллами, двадцатый — финал. */
 export function passTiers(count = SEASON_TIERS): PassTier[] {
@@ -160,7 +160,7 @@ export function eventLevel(now = Date.now()): LevelDef {
   const seen = new Set<string>();
   const cells: [number, number][] = [];
   for (let k = 0; k < 8 && cells.length < 6; k++) {
-    const at: [number, number] = [1 + pick(k + 2, 6), 1 + pick(k + 9, 6)];
+    const at: [number, number] = [1 + pick(k + 2, BOARD_ROWS - 2), 1 + pick(k + 9, BOARD_COLS - 2)];
     const key = `${at[0]}:${at[1]}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -170,8 +170,8 @@ export function eventLevel(now = Date.now()): LevelDef {
     id: EVENT_LEVEL_MIN + (day % 1000),
     chapter: 1,
     name: EVENT_LEVEL_NAMES[pick(0, EVENT_LEVEL_NAMES.length)],
-    rows: 8,
-    cols: 8,
+    rows: BOARD_ROWS,
+    cols: BOARD_COLS,
     moves: 24,
     kinds,
     objectives: [

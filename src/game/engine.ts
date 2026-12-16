@@ -1,22 +1,27 @@
 import {
   at,
+  canSwapCells,
   createBoard,
+  deliveryExits,
   findMatches,
   findHint,
   idx,
   inBounds,
+  isDeliveryItem,
   isSolid,
   isSwappable,
   makeCell,
+  makeItemCell,
   type MatchGroup,
 } from "./board";
-import { BLOCKERS_NEED_BLAST, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, cascadeMultiplier } from "./constants";
+import { BLOCKERS_NEED_BLAST, ITEMS, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, cascadeMultiplier } from "./constants";
 import { mulberry32, shuffled } from "./rng";
 import { blastOf, comboOf, prismTarget, shapeForGroup, specialAnchor, type ComboResult } from "./specials";
 import type {
   Board,
   BoosterKind,
   Cell,
+  ItemKind,
   LevelDef,
   ObjectiveState,
   Pos,
@@ -50,15 +55,18 @@ export function createRun(level: LevelDef, opts: RunOptions = {}): RunState {
   };
   for (const special of opts.pre ?? []) placePreSpecial(state, special);
   makePlayable(state);
-  // Ингредиенты заводим сразу: игрок с первого кадра видит, что ему спускать.
-  topUpIngredients(state);
+  // Стартовые предметы шахт заводим сразу: игрок с первого кадра видит, что спускать.
+  topUpDelivery(state);
   return state;
 }
 
 function placePreSpecial(state: RunState, special: SpecialKind): void {
   const board = state.board;
   const candidates: number[] = [];
-  for (let i = 0; i < board.cells.length; i++) if (isSwappable(board.cells[i])) candidates.push(i);
+  for (let i = 0; i < board.cells.length; i++) {
+    const cell = board.cells[i];
+    if (isSwappable(cell) && !cell!.item) candidates.push(i);
+  }
   if (!candidates.length) return;
   const cell = board.cells[candidates[Math.floor(state.rng() * candidates.length)]];
   if (cell) cell.special = special;
@@ -87,7 +95,7 @@ function forceMove(state: RunState): void {
   const rng = state.rng;
   const kinds = state.level.kinds;
   const free: Cell[] = [];
-  for (const cell of state.board.cells) if (isSwappable(cell) && !cell.ingredient) free.push(cell);
+  for (const cell of state.board.cells) if (cell?.kind && isSwappable(cell)) free.push(cell);
   if (free.length < 3) return;
   for (let attempt = 0; attempt < 200; attempt++) {
     for (const cell of free) cell.kind = kinds[Math.floor(rng() * kinds.length)];
@@ -153,7 +161,14 @@ export function objectiveProgress(state: RunState): ObjectiveView[] {
     if (o.type === "score") {
       return { label: "Очки", done: Math.min(state.score, target), target, texture: "ic_coin", finished };
     }
-    return { label: "Спустить вниз", done: os.done, target, texture: "tile_apple", finished };
+    const def = ITEMS[o.kind];
+    return {
+      label: `${def.delivery ? "Донести" : "Собрать"} ${o.count}`,
+      done: os.done,
+      target,
+      texture: def.texture,
+      finished,
+    };
   });
 }
 
@@ -176,6 +191,14 @@ function damageBlocker(state: RunState, pos: Pos, byBlast: boolean): boolean {
   if (destroyed) {
     cell.blocker = null;
     bumpObjective(state, (o) => o.type === "blocker" && o.kind === kind);
+    // Пузырь лопается компанией: лопнувший пузырь срывает все соседние пузыри,
+    // поэтому поле из них очищается каскадом, а не по одному ходу. Рекурсия
+    // останавливается сама — у лопнувшего клетки блокер уже снят.
+    if (kind === "bubble") {
+      for (const n of neighbours(board, pos)) {
+        if (at(board, n.r, n.c)?.blocker?.kind === "bubble") damageBlocker(state, n, byBlast);
+      }
+    }
     if (kind === "crate" || kind === "chains") {
       board.cells[k] = null;
       state.events.push({ t: "blocker", pos, kind, layers: 0, destroyed: true });
@@ -192,7 +215,13 @@ function damageBlocker(state: RunState, pos: Pos, byBlast: boolean): boolean {
 function clearCell(state: RunState, pos: Pos, byBlast: boolean, queue: { pos: Pos; cell: Cell }[]): void {
   const board = state.board;
   const cell = board.cells[keyOf(board, pos)];
-  if (!cell || cell.immutable || cell.ingredient) return;
+  if (!cell || cell.immutable) return;
+  if (cell.item) {
+    // Статичный предмет получает урон; доставляемый под взрыв не попадает — его
+    // задача дойти до нижнего края, а не разлететься.
+    if (!ITEMS[cell.item.kind].delivery) damageItem(state, pos);
+    return;
+  }
 
   if (cell.blocker && cell.blocker.kind !== "slime") {
     damageBlocker(state, pos, byBlast);
@@ -310,7 +339,12 @@ function resolveOnce(state: RunState, preferred: readonly Pos[] | null): Resolve
       toClear.add(keyOf(board, p));
       for (const n of neighbours(board, p)) {
         const nc = board.cells[keyOf(board, n)];
-        if (nc?.blocker && nc.blocker.kind !== "slime") adjacent.add(keyOf(board, n));
+        if (!nc) continue;
+        // Совпадение бьёт по всему, что приковано к клетке: блокерам (кроме слизи,
+        // её снимает сама чистка) и по статичным предметам — «собери гриб матчем
+        // рядом» иначе было бы невыполнимо.
+        if (nc.blocker && nc.blocker.kind !== "slime") adjacent.add(keyOf(board, n));
+        else if (nc.item && !ITEMS[nc.item.kind].delivery) adjacent.add(keyOf(board, n));
       }
     }
   }
@@ -340,6 +374,7 @@ function resolveOnce(state: RunState, preferred: readonly Pos[] | null): Resolve
     if (toClear.has(k)) continue;
     const cell = board.cells[k];
     if (cell?.blocker) damageBlocker(state, posOf(board, k), false);
+    else if (cell?.item && !ITEMS[cell.item.kind].delivery) damageItem(state, posOf(board, k));
   }
 
   for (const [k, spec] of anchors) {
@@ -348,8 +383,18 @@ function resolveOnce(state: RunState, preferred: readonly Pos[] | null): Resolve
     board.cells[k] = cell;
     cell.kind = spec.group.kind;
     cell.special = spec.special;
-    cell.blocker = null;
-    cell.ingredient = false;
+    if (cell.blocker) {
+      // Якорь исключён из чистки, поэтому слизь под выросшей спецфишкой уходит
+      // здесь — и обязана уйти с зачётом цели и событием. Без этого поле тихо
+      // расчищалось: прогресс «собери слизь» отставал, а сцена не показывала удар.
+      const hit = posOf(board, k);
+      const kind = cell.blocker.kind;
+      cell.blocker = null;
+      bumpObjective(state, (o) => o.type === "blocker" && o.kind === kind);
+      state.events.push({ t: "blocker", pos: hit, kind, layers: 0, destroyed: true });
+      addScore(state, hit, SCORE.blocker);
+    }
+    cell.item = null;
     created.push(spec.special);
     state.events.push({ t: "specialCreated", pos: posOf(board, k), id: cell.id, kind: spec.group.kind, special: spec.special, source: spec.group.cells });
     bumpObjective(state, (o) => o.type === "collect" && o.kind === spec.group.kind);
@@ -362,10 +407,12 @@ function resolveOnce(state: RunState, preferred: readonly Pos[] | null): Resolve
 
 /**
  * Гравитация по столбцам: всё, что над дырой, падает вниз, новая фишка рождается
- * только на верхнем краю столбца. Делят столбец на отсеки лишь твёрдые клетки
- * (камень и immutable) — они действительно стоят на месте. Ящик и цепи раньше
- * тоже были полом: дыра под разбитым ящиком заполнялась новой фишкой на месте,
- * то есть «генерировалась», а не заполнялась сверху.
+ * только на верхнем краю отсека. Границу отсека даёт ЛЮБОЕ статичное препятствие —
+ * камень, лёд, замок, цепи, ящик, пузырь и статичный предмет. Раньше границей был
+ * только камень, и лёд уезжал вниз вместе с фишкой как обычная плитка.
+ *
+ * Шахта доставки в этом же цикле рождает предмет вместо фишки: иначе «донести N»
+ * требовало отдельного прохода, который переставлял уже упавшие клетки.
  */
 function applyGravity(state: RunState): void {
   const board = state.board;
@@ -399,6 +446,13 @@ function settleSegment(state: RunState, c: number, top: number, bottom: number):
   for (let r = write; r >= top; r--) {
     const k = idx(board, r, c);
     if (board.cells[k]) continue;
+    const item = nextDelivery(state, c);
+    if (item) {
+      const cell = makeItemCell(board, item);
+      board.cells[k] = cell;
+      state.events.push({ t: "spawn", to: { r, c }, id: cell.id, kind: null, item });
+      continue;
+    }
     const kind = kinds[Math.floor(rng() * kinds.length)];
     const cell = makeCell(board, kind);
     board.cells[k] = cell;
@@ -407,64 +461,129 @@ function settleSegment(state: RunState, c: number, top: number, bottom: number):
 }
 
 /**
- * Ингредиенты засчитываются, когда долезли до нижнего ряда. Пока цель не
- * закрыта, на верхней строке держим запас светящихся фишек — иначе уровень
- * «донести 5» из двух стартовых клеток был бы недостижим.
+ * Статичный предмет (гриб, мёд, фонарь) стоит в клетке без фишки и снимается
+ * слоем: соседнее совпадение или взрыв снимают один слой. На нуле предмет собран,
+ * клетка пустеет — и закрывается сверху, как после обычной чистки.
  */
-function ingredientObjective(state: RunState): ObjectiveState | undefined {
-  return state.objectives.find((o) => o.objective.type === "ingredient");
-}
-
-function deliverIngredient(state: RunState, pos: Pos): void {
+function damageItem(state: RunState, pos: Pos): void {
   const board = state.board;
-  const cell = board.cells[keyOf(board, pos)];
-  if (!cell) return;
-  board.cells[keyOf(board, pos)] = null;
-  bumpObjective(state, (o) => o.type === "ingredient");
-  state.events.push({ t: "clear", cells: [{ pos, kind: cell.kind, special: null }], cascade: state.cascade });
-  addScore(state, pos, SCORE.ingredient);
-}
-
-function checkIngredients(state: RunState): void {
-  const board = state.board;
-  const bottom = board.rows - 1;
-  for (let c = 0; c < board.cols; c++) {
-    const cell = board.cells[idx(board, bottom, c)];
-    if (cell?.ingredient && cell.kind && !cell.blocker) deliverIngredient(state, { r: bottom, c });
-  }
-  topUpIngredients(state);
-}
-
-function topUpIngredients(state: RunState): void {
-  const os = ingredientObjective(state);
-  if (!os) return;
-  const board = state.board;
-  const lanes = state.level.ingredientCells?.map(([, c]) => c) ?? [Math.floor(board.cols / 2)];
-  const want = Math.min(lanes.length, objectiveTarget(os.objective) - os.done);
-  let inFlight = board.cells.filter((c) => c?.ingredient).length;
-  for (const c of lanes) {
-    if (inFlight >= want) break;
-    // Верх шахты может быть занят льдом или пузырём: фишка садится на первую
-    // свободную клетку колонки, иначе уровень молча остался бы без ингредиента.
-    const spot = findSpawnRow(state, c);
-    if (spot < 0) continue;
-    const occupant = board.cells[idx(board, spot, c)]!;
-    occupant.ingredient = true;
-    inFlight++;
-    state.events.push({ t: "spawn", to: { r: spot, c }, id: occupant.id, kind: occupant.kind! });
+  const k = keyOf(board, pos);
+  const cell = board.cells[k];
+  if (!cell?.item || ITEMS[cell.item.kind].delivery) return;
+  const kind = cell.item.kind;
+  cell.item.layers -= 1;
+  const destroyed = cell.item.layers <= 0;
+  state.events.push({ t: "item", pos, id: cell.id, kind, layers: destroyed ? 0 : cell.item.layers, destroyed });
+  addScore(state, pos, SCORE.item);
+  if (destroyed) {
+    bumpObjective(state, (o) => o.type === "item" && o.kind === kind);
+    board.cells[k] = null;
   }
 }
 
-function findSpawnRow(state: RunState, c: number): number {
+/** Колонки-шахты доставляемого предмета: берутся из клеток уровня. */
+export function deliveryLanes(level: LevelDef): { kind: ItemKind; col: number }[] {
+  const out: { kind: ItemKind; col: number }[] = [];
+  for (const spec of level.items ?? []) {
+    if (!ITEMS[spec.kind].delivery) continue;
+    for (const c of new Set(spec.cells.map(([, c]) => c))) out.push({ kind: spec.kind, col: c });
+  }
+  return out;
+}
+
+function itemDeficit(state: RunState, kind: ItemKind): number {
+  for (const os of state.objectives) {
+    if (os.objective.type === "item" && os.objective.kind === kind) {
+      return Math.max(0, objectiveTarget(os.objective) - os.done);
+    }
+  }
+  return 0;
+}
+
+function inFlight(state: RunState, kind: ItemKind): number {
+  return state.board.cells.reduce((n, c) => (c?.item?.kind === kind ? n + 1 : n), 0);
+}
+
+function inLane(state: RunState, c: number, kind: ItemKind): boolean {
+  const board = state.board;
+  for (let r = 0; r < board.rows; r++) {
+    if (board.cells[idx(board, r, c)]?.item?.kind === kind) return true;
+  }
+  return false;
+}
+
+/**
+ * Шахта рождает предмет вместо новой фишки, пока цель не закрыта. Держим не больше
+ * одного предмета на колонку и не больше остатка цели на поле: иначе «донести 5»
+ * превращается в конвейер, а счёт целей перестает сходиться.
+ */
+function nextDelivery(state: RunState, c: number): ItemKind | null {
+  for (const lane of deliveryLanes(state.level)) {
+    if (lane.col !== c) continue;
+    const deficit = itemDeficit(state, lane.kind);
+    if (deficit <= 0) return null;
+    if (inLane(state, c, lane.kind)) return null;
+    if (inFlight(state, lane.kind) >= deficit) return null;
+    return lane.kind;
+  }
+  return null;
+}
+
+/**
+ * Стартовая раскладка шахт: гравитация вызывается только после хода, поэтому
+ * первый предмет в колонке ставим руками — на верхнюю живую клетку. Вытесненную
+ * фишку отдаём событием чистки, иначе сцена оставит её спрайт висеть над предметом.
+ */
+function topUpDelivery(state: RunState): void {
+  const board = state.board;
+  for (const lane of deliveryLanes(state.level)) {
+    const deficit = itemDeficit(state, lane.kind);
+    if (deficit <= 0) continue;
+    if (inLane(state, lane.col, lane.kind)) continue;
+    if (inFlight(state, lane.kind) >= deficit) continue;
+    const r = deliverySpawnRow(state, lane.col);
+    if (r < 0) continue;
+    const k = idx(board, r, lane.col);
+    const displaced = board.cells[k];
+    if (displaced?.kind) {
+      state.events.push({ t: "clear", cells: [{ pos: { r, c: lane.col }, kind: displaced.kind, special: displaced.special }], cascade: state.cascade });
+    }
+    const cell = makeItemCell(board, lane.kind);
+    board.cells[k] = cell;
+    state.events.push({ t: "spawn", to: { r, c: lane.col }, id: cell.id, kind: null, item: lane.kind });
+  }
+}
+
+/** Верхняя клетка шахты, которую вообще можно занять предметом. */
+function deliverySpawnRow(state: RunState, c: number): number {
   const board = state.board;
   for (let r = 0; r < board.rows; r++) {
     const cell = board.cells[idx(board, r, c)];
-    // Спецфишку в шахту не берём: раньше она молча становилась «носителем»
-    // ингредиента и пропадала без взрыва и без события — спецфишка исчезала
-    // с поля бесследно.
-    if (cell && !cell.immutable && !cell.blocker && !cell.ingredient && !cell.special) return r;
+    // Спецфишку не вытесняем: она стоит дорого и игрок видел её на поле.
+    if (cell && !isSolid(cell) && !cell.special && !cell.item) return r;
   }
   return -1;
+}
+
+/**
+ * Донёсся до нижнего края шахты — засчитан и уходит с поля. Клетка освобождается,
+ * гравитация закроет её следующим витком.
+ */
+function deliverItems(state: RunState): void {
+  const board = state.board;
+  const exits = deliveryExits(state.level);
+  if (!exits.length) return;
+  const bottom = board.rows - 1;
+  for (const c of exits) {
+    const k = idx(board, bottom, c);
+    const cell = board.cells[k];
+    if (!cell?.item || !ITEMS[cell.item.kind].delivery) continue;
+    const kind = cell.item.kind;
+    board.cells[k] = null;
+    bumpObjective(state, (o) => o.type === "item" && o.kind === kind);
+    state.events.push({ t: "delivery", pos: { r: bottom, c }, id: cell.id, kind });
+    addScore(state, { r: bottom, c }, SCORE.delivery);
+  }
 }
 
 /** Слизь расползается на соседнюю клетку каждый ход, если её не вычистили. */
@@ -483,7 +602,7 @@ function spreadSlime(state: RunState): void {
     const src = slimes[Math.floor(state.rng() * slimes.length)];
     const targets = neighbours(board, src).filter((p) => {
       const cell = board.cells[idx(board, p.r, p.c)];
-      return !!cell && !cell.blocker && !cell.immutable && !cell.special && !cell.ingredient;
+      return !!cell && !cell.blocker && !cell.immutable && !cell.special && !cell.item;
     });
     if (!targets.length) continue;
     const t = targets[Math.floor(state.rng() * targets.length)];
@@ -492,17 +611,18 @@ function spreadSlime(state: RunState): void {
   }
 }
 
-/** Дожимает ход: гравитация → каскады → слизь → тупик → победа/поражение. */
+/** Дожимает ход: гравитация → доставка → каскады → слизь → тупик → победа/поражение. */
 function finishMove(state: RunState, preferred: readonly Pos[] | null): void {
   for (let guard = 0; guard < 30; guard++) {
     applyGravity(state);
-    checkIngredients(state);
+    deliverItems(state);
     state.cascade += 1;
     const outcome = resolveOnce(state, guard === 0 ? preferred : null);
     if (!outcome.cleared) break;
   }
   applyGravity(state);
-  checkIngredients(state);
+  deliverItems(state);
+  topUpDelivery(state);
   spreadSlime(state);
   if (!findHint(state.board)) reshuffleAnnounced(state);
   settle(state);
@@ -563,6 +683,24 @@ function settle(state: RunState): void {
 }
 
 /**
+ * Меняет клетки местами. Слизь принадлежит позиции, а не фишке: уехать вместе с
+ * плиткой она не имеет права, иначе по полю ходили бы пятна.
+ */
+function exchange(state: RunState, ia: number, ib: number): void {
+  const cells = state.board.cells;
+  const ca = cells[ia];
+  const cb = cells[ib];
+  const slimeA = ca?.blocker?.kind === "slime" ? ca.blocker : null;
+  const slimeB = cb?.blocker?.kind === "slime" ? cb.blocker : null;
+  if (ca && slimeA) ca.blocker = null;
+  if (cb && slimeB) cb.blocker = null;
+  cells[ia] = cb;
+  cells[ib] = ca;
+  if (cb && slimeA) cb.blocker = slimeA;
+  if (ca && slimeB) ca.blocker = slimeB;
+}
+
+/**
  * Ход игрока. Возвращает false, если своп не дал совпадения — тогда обмен
  * откатывается и ход не тратится.
  */
@@ -576,20 +714,20 @@ export function swap(state: RunState, a: Pos, b: Pos): boolean {
   const ib = keyOf(board, b);
   const ca = board.cells[ia];
   const cb = board.cells[ib];
-  if (!isSwappable(ca) || !isSwappable(cb)) {
+  if (!ca || !cb || !canSwapCells(ca, cb, a, b)) {
     state.events.push({ t: "invalidSwap", a, b });
     return false;
   }
 
   const combo = comboOf(board, a, b, state.rng);
-  board.cells[ia] = cb;
-  board.cells[ib] = ca;
+  exchange(state, ia, ib);
   state.events.push({ t: "swap", a, b });
   state.movesLeft -= 1;
   state.cascade = 0;
   // Куда фишка приехала — там спецфишка и обязана вырасти: игрок смотрит на свою
   // руку, а не на середину линии.
   const moved: Pos[] = [b, a];
+  const deliveryMove = isDeliveryItem(ca) || isDeliveryItem(cb);
 
   if (combo) {
     applyCombo(state, a, b, combo);
@@ -623,8 +761,14 @@ export function swap(state: RunState, a: Pos, b: Pos): boolean {
       finishMove(state, moved);
       return true;
     }
-    board.cells[ia] = ca;
-    board.cells[ib] = cb;
+    if (deliveryMove) {
+      // Сдвинутый по шахте предмет — самостоятельный ход: совпадения он не даёт
+      // и откатываться не должен, иначе цель «донести» была бы недостижима.
+      finishMove(state, moved);
+      return true;
+    }
+    // Откат — тот же обмен: он возвращает и клетки, и слизь на их позиции.
+    exchange(state, ia, ib);
     state.events.push({ t: "swapBack", a, b });
     state.movesLeft += 1;
     state.cascade = 0;
@@ -634,7 +778,7 @@ export function swap(state: RunState, a: Pos, b: Pos): boolean {
   return true;
 }
 
-/** Общий effect пары спецфишек: обе срабатывают, но сносят ровно зону комбо. */
+/** Общий результат пары спецфишек: обе срабатывают, но сносят ровно зону комбо. */
 function applyCombo(state: RunState, a: Pos, b: Pos, combo: ComboResult): void {
   const board = state.board;
   const queue: { pos: Pos; cell: Cell }[] = [];
@@ -651,7 +795,7 @@ function applyCombo(state: RunState, a: Pos, b: Pos, combo: ComboResult): void {
   state.events.push({ t: "combo", level: combo.level });
 }
 
-/** Цепочка: спецфишки, попавшие в зону взрыва, detonируют следом. */
+/** Цепочка: спецфишки, попавшие в зону взрыва, взрываются следом. */
 function drainDetonations(state: RunState, queue: { pos: Pos; cell: Cell }[], seen: Set<number>): void {
   const board = state.board;
   while (queue.length) {
@@ -681,12 +825,11 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
     const ib = keyOf(board, second);
     const ca = board.cells[ia];
     const cb = board.cells[ib];
-    // isSwappable, а не «не immutable»: иначе бустер переносил ящики и цепи на
-    // соседнюю клетку вместе с блокером.
-    if (!isSwappable(ca) || !isSwappable(cb)) return false;
+    // Те же правила, что и у обычного свопа: бустер не переносит блокеры и не
+    // выволакивает доставляемый предмет из его шахты.
+    if (!ca || !cb || !canSwapCells(ca, cb, pos, second)) return false;
     const combo = comboOf(board, pos, second, state.rng);
-    board.cells[ia] = cb;
-    board.cells[ib] = ca;
+    exchange(state, ia, ib);
     state.events.push({ t: "swap", a: pos, b: second });
     state.events.push({ t: "booster", kind, pos });
     state.cascade = 0;
@@ -712,14 +855,17 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
     const k = keyOf(board, pos);
     const cell = board.cells[k];
     if (!cell || cell.immutable) return false;
+    // Доставляемый предмет молотком не уничтожается: его задача дойти до выхода,
+    // а не исчезнуть за один тап. Бустер на такой клетке просто не тратится.
+    if (isDeliveryItem(cell)) return false;
     state.cascade = 1;
     state.events.push({ t: "booster", kind, pos });
     const queue: { pos: Pos; cell: Cell }[] = [];
     if (cell.blocker) {
       // Блокер держит удар: молоток снимает слой, фишка под ним остаётся.
       damageBlocker(state, pos, true);
-    } else if (cell.ingredient) {
-      deliverIngredient(state, pos);
+    } else if (cell.item) {
+      damageItem(state, pos);
     } else if (cell.special) {
       queue.push({ pos, cell });
     } else {

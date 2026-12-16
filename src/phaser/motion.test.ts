@@ -25,6 +25,19 @@ const quadIn = (t: number): number => t * t;
  */
 const EMPTYING = new Set<BlockerKind>(BLOCKERS_NO_TILE);
 
+/**
+ * Событие освобождает клетку: снимается и сама заглушка, и то, что стояло в
+ * клетке. Разбитый ящик, собранный статичный предмет и доставленный за край груз
+ * оставляют после себя пустую клетку — гравитация имеет право её занять.
+ */
+function freedCells(e: GameEvent): { r: number; c: number }[] {
+  if (e.t === "clear") return e.cells.map((cell) => cell.pos);
+  if (e.t === "blocker" && e.destroyed && EMPTYING.has(e.kind)) return [e.pos];
+  if (e.t === "item" && e.destroyed) return [e.pos];
+  if (e.t === "delivery") return [e.pos];
+  return [];
+}
+
 /** Движение одной фишки витка гравитации в рядах: от стартового ряда до целевого. */
 interface Move {
   from: number;
@@ -32,6 +45,14 @@ interface Move {
   c: number;
   ms: number;
   kind: "fall" | "spawn";
+  /**
+   * Отсек колонки: движок идёт по колонке снизу вверх и выдаёт сначала падения
+   * отсека, затем его влёты. Фишки разных отсеков визуально не встречаются —
+   * между ними твёрдая стенка, — поэтому сравнивать между собой их нельзя.
+   */
+  seg: number;
+  /** Влёты отсека под стенкой проступают на месте, а не летят: их обгон не касается. */
+  pocket: boolean;
 }
 
 /**
@@ -55,34 +76,55 @@ function batches(events: GameEvent[]): GameEvent[][] {
 }
 
 /**
- * Разбор пачки по колонкам. Верхняя дыра отсека — минимальный ряд влёта: движок
- * заполняет дыры снизу вверх и выдаёт их от глубокой к верхней, поэтому n-й влёт
- * (сцена считает n тем же порядком) стартует рядом entryRow(top, n). Падения
- * летят на разное число рядов — дырки бывают над разными фишками, — и это
- * нормально: главное, чтобы скорость была одна.
+ * Разбор пачки по колонкам и отсекам. Движок идёт по колонке снизу вверх: сначала
+ * падения отсека, затем его дыры. Дыры заполняются от глубокой к верхней, поэтому
+ * n-й влёт отсека (сцена считает n тем же порядком) стартует рядом
+ * entryRow(top, n), где top — верхняя дыра этого отсека. Граница отсека — падение
+ * после влёта или влёт, не примыкающий к предыдущему: между такими группами стоит
+ * твёрдая клетка, и фишки из разных групп на поле не встречаются. Падения летят на
+ * разное число рядов — дырки бывают над разными фишками, — и это нормально:
+ * главное, чтобы скорость была одна.
  */
 function moves(batch: GameEvent[]): Map<number, Move[]> {
-  const byCol = new Map<number, Move[]>();
-  const spawns = new Map<number, number[]>();
+  type Step = { kind: "fall"; from: number; to: number } | { kind: "spawn"; to: number };
+  const steps = new Map<number, Step[]>();
   for (const e of batch) {
-    if (e.t === "fall") {
-      const list = byCol.get(e.to.c) ?? [];
-      list.push({ from: e.from.r, to: e.to.r, c: e.to.c, ms: moveMs(e.to.r - e.from.r), kind: "fall" });
-      byCol.set(e.to.c, list);
-    } else if (e.t === "spawn") {
-      const list = spawns.get(e.to.c) ?? [];
-      list.push(e.to.r);
-      spawns.set(e.to.c, list);
-    }
+    if (e.t !== "fall" && e.t !== "spawn") continue;
+    const list = steps.get(e.to.c) ?? [];
+    if (e.t === "fall") list.push({ kind: "fall", from: e.from.r, to: e.to.r });
+    else list.push({ kind: "spawn", to: e.to.r });
+    steps.set(e.to.c, list);
   }
-  for (const [c, rows] of spawns) {
-    const top = Math.min(...rows);
-    // порядок выезда: от глубокой дыры к верхней — как в settleSegment
-    const ordered = rows.slice().sort((a, b) => b - a);
-    const list = byCol.get(c) ?? [];
-    ordered.forEach((r, i) => {
-      const entry = entryRow(top, i + 1);
-      list.push({ from: entry, to: r, c, ms: moveMs(r - entry), kind: "spawn" });
+  const byCol = new Map<number, Move[]>();
+  for (const [c, seq] of steps) {
+    const groups: Step[][] = [];
+    let cur: Step[] = [];
+    seq.forEach((step, i) => {
+      const prev = seq[i - 1];
+      // новый отсек: падение после влёта, либо влёт не соседний по ряду с предыдущим
+      const fresh =
+        !!prev && (step.kind === "fall" ? prev.kind === "spawn" : prev.kind === "fall" || step.to !== prev.to - 1);
+      if (fresh && cur.length) groups.push(cur);
+      if (fresh) cur = [];
+      cur.push(step);
+    });
+    if (cur.length) groups.push(cur);
+    const list: Move[] = [];
+    groups.forEach((group, seg) => {
+      for (const step of group) {
+        if (step.kind !== "fall") continue;
+        list.push({
+          from: step.from, to: step.to, c, ms: moveMs(step.to - step.from), kind: "fall", seg, pocket: false,
+        });
+      }
+      const holes = group.flatMap((s) => (s.kind === "spawn" ? [s.to] : []));
+      if (!holes.length) return;
+      const top = Math.min(...holes);
+      // порядок выезда: от глубокой дыры к верхней — как в settleSegment
+      holes.slice().sort((a, b) => b - a).forEach((r, i) => {
+        const entry = entryRow(top, i + 1);
+        list.push({ from: entry, to: r, c, ms: moveMs(r - entry), kind: "spawn", seg, pocket: top > 0 });
+      });
     });
     byCol.set(c, list);
   }
@@ -105,17 +147,8 @@ function gravityViolations(
   let i = 0;
   while (i < events.length) {
     const e = events[i];
-    if (e.t === "clear") {
-      for (const c of e.cells) occupied.delete(c.pos.r * cols + c.pos.c);
-      i++;
-      continue;
-    }
-    if (e.t === "blocker" && e.destroyed && EMPTYING.has(e.kind)) {
-      occupied.delete(e.pos.r * cols + e.pos.c);
-      i++;
-      continue;
-    }
-    if (e.t !== "fall" && e.t !== "spawn") {
+    for (const pos of freedCells(e)) occupied.delete(pos.r * cols + pos.c);
+    if (freedCells(e).length || (e.t !== "fall" && e.t !== "spawn")) {
       i++;
       continue;
     }
@@ -298,19 +331,30 @@ describe("каскад на реальных уровнях", () => {
         for (const events of play(level, seed, 10)) {
           for (const batch of batches(events)) {
             for (const [, list] of moves(batch)) {
-              if (list.length < 2) continue;
-              checked++;
-              const sorted = [...list].sort((a, b) => a.from - b.from);
-              const ms = Math.max(...sorted.map((m) => m.ms));
-              for (const step of Array.from({ length: 21 }, (_, i) => i / 20)) {
-                const t = step * ms;
-                for (let i = 0; i < sorted.length - 1; i++) {
-                  const a = sorted[i];
-                  const b = sorted[i + 1];
-                  // вне своего окна фишка стоит там, куда приехала
-                  const pa = pos(a, t);
-                  const pb = pos(b, t);
-                  expect(pb - pa).toBeGreaterThanOrEqual(TILE_SCALE - 1e-9);
+              // сравниваем только летящих соседей одного отсека: влёты-карманы
+              // проступают на месте, а фишки разных отсеков разделены стеной
+              const trains = new Map<number, Move[]>();
+              for (const m of list) {
+                if (m.pocket) continue;
+                const train = trains.get(m.seg) ?? [];
+                train.push(m);
+                trains.set(m.seg, train);
+              }
+              for (const train of trains.values()) {
+                if (train.length < 2) continue;
+                checked++;
+                const sorted = [...train].sort((a, b) => a.from - b.from);
+                const ms = Math.max(...sorted.map((m) => m.ms));
+                for (const step of Array.from({ length: 21 }, (_, i) => i / 20)) {
+                  const t = step * ms;
+                  for (let i = 0; i < sorted.length - 1; i++) {
+                    const a = sorted[i];
+                    const b = sorted[i + 1];
+                    // вне своего окна фишка стоит там, куда приехала
+                    const pa = pos(a, t);
+                    const pb = pos(b, t);
+                    expect(pb - pa).toBeGreaterThanOrEqual(TILE_SCALE - 1e-9);
+                  }
                 }
               }
             }
@@ -345,54 +389,21 @@ describe("каскад на реальных уровнях", () => {
           const events = run.events.slice();
           // идём по порядку: снятие фишек и блока всегда предшествует тому
           // витку гравитации, который их заполняет
-          let i = 0;
-          while (i < events.length) {
-            const e = events[i];
-            if (e.t === "clear") {
-              for (const cell of e.cells) occupied.delete(cell.pos.r * cols + cell.pos.c);
-              i++;
-              continue;
-            }
-            if (e.t === "blocker" && e.destroyed && EMPTYING.has(e.kind)) {
-              occupied.delete(e.pos.r * cols + e.pos.c);
-              i++;
-              continue;
-            }
-            if (e.t !== "fall" && e.t !== "spawn") {
-              i++;
-              continue;
-            }
-            let j = i;
-            while (j < events.length && (events[j].t === "fall" || events[j].t === "spawn")) j++;
-            for (const [, list] of moves(events.slice(i, j))) {
-              checked++;
-              const c = list[0].c;
-              // у влёта стартового ряда на поле нет: он приходит из коридора
-              const leaving = new Set(list.filter((m) => m.kind === "fall").map((m) => m.from * cols + c));
-              const destinations = new Set<number>();
-              for (const m of list) {
-                const k = m.to * cols + c;
-                expect(destinations.has(k), `две фишки летят в ${m.to}:${c}`).toBe(false);
-                destinations.add(k);
-                expect(
-                  occupied.has(k) && !leaving.has(k),
-                  `занято ${m.to}:${c} (${m.kind}), уровень ${level.id}, сид ${seed}, ход ${turn}`,
-                ).toBe(false);
-              }
-              for (const m of list) {
-                if (m.kind === "fall") occupied.delete(m.from * cols + c);
-                occupied.add(m.to * cols + c);
-              }
-            }
-            i = j;
-          }
+          const { bad, occupied: after } = gravityViolations(
+            events,
+            cols,
+            occupied,
+            `уровень ${level.id}, сид ${seed}, ход ${turn}`,
+          );
+          for (const batch of batches(events)) checked += moves(batch).size;
+          expect(bad, bad.join("\n")).toEqual([]);
           // зеркало не расходится с полем: ни фантомных клеток, ни потерянных
           const board = new Set<number>();
           run.board.cells.forEach((cell, i) => {
             if (cell) board.add(i);
           });
           expect(
-            [...occupied].sort((a, b) => a - b),
+            [...after].sort((a, b) => a - b),
             `уровень ${level.id}, сид ${seed}, ход ${turn}`,
           ).toEqual([...board].sort((a, b) => a - b));
         }

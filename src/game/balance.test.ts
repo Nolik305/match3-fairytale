@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createRun, objectiveTarget, swap } from "./engine";
-import { inBounds } from "./board";
+import { createRun, deliveryLanes, objectiveTarget, swap } from "./engine";
+import { inBounds, isDeliveryItem } from "./board";
 import { LEVELS } from "./levels";
 import { eventLevel } from "../meta/events";
 import type { GameEvent, LevelDef, Pos, RunState } from "./types";
@@ -10,7 +10,15 @@ function cloneRun(run: RunState): RunState {
     ...run,
     board: {
       ...run.board,
-      cells: run.board.cells.map((c) => (c ? { ...c, blocker: c.blocker ? { ...c.blocker } : null } : null)),
+      cells: run.board.cells.map((c) =>
+        c
+          ? {
+              ...c,
+              blocker: c.blocker ? { ...c.blocker } : null,
+              item: c.item ? { ...c.item } : null,
+            }
+          : null,
+      ),
     },
     objectives: run.objectives.map((o) => ({ ...o })),
     events: [],
@@ -32,14 +40,14 @@ function neighbours(pos: Pos): Pos[] {
   ];
 }
 
-/** Шахты ингредиентов: своп под ними стоит дороже, чем своп в стороне. */
+/** Шахты доставляемых предметов: своп под ними стоит дороже, чем своп в стороне. */
 function laneCols(run: RunState): number[] {
-  return (run.level.ingredientCells ?? []).map(([, c]) => c);
+  return deliveryLanes(run.level).map((l) => l.col);
 }
 
 /**
- * Строка, на которой сейчас сидит ингредиент в каждой шахте. Совпадение над
- * фишкой её не спустит, поэтому боту засчитывается только удар ниже — иначе он
+ * Строка, на которой сейчас сидит доставляемый предмет в каждой шахте. Совпадение
+ * над фишкой её не спустит, поэтому боту засчитывается только удар ниже — иначе он
  * бьёт мимо и уровень кажется непроходимым.
  */
 function laneRows(run: RunState, lanes: number[]): Map<number, number> {
@@ -47,13 +55,31 @@ function laneRows(run: RunState, lanes: number[]): Map<number, number> {
   for (const c of lanes) {
     for (let r = 0; r < run.board.rows; r++) {
       const cell = run.board.cells[r * run.board.cols + c];
-      if (cell?.ingredient) {
+      if (isDeliveryItem(cell)) {
         out.set(c, r);
         break;
       }
     }
   }
   return out;
+}
+
+/**
+ * Насколько груз ближе к выходу: суммарный ряд доставляемых предметов в шахтах.
+ * Вес за ряд спуска — 0,1: это больше нуля и меньше любого совпадения (три фишки
+ * * дают 0,3), поэтому бот берёт спуск только когда ходить иначе некуда. Нужен он
+ * для тупика, когда единственная попытка хода — подвинуть груз на клетку вниз:
+ * без него бот считает такой ход бесполезным и останавливается, не израсходовав и
+ * половины ходов.
+ */
+function laneDepth(run: RunState, lanes: number[]): number {
+  let depth = 0;
+  for (const c of lanes) {
+    for (let r = 0; r < run.board.rows; r++) {
+      if (isDeliveryItem(run.board.cells[r * run.board.cols + c])) depth += r;
+    }
+  }
+  return depth;
 }
 
 /**
@@ -67,6 +93,8 @@ function value(run: RunState, events: GameEvent[], lanes: number[], rows: Map<nu
   let fired = 0;
   let inLane = 0;
   let damaged = 0;
+  let items = 0;
+  let delivered = 0;
   let score = 0;
   for (const e of events) {
     if (e.t === "clear") {
@@ -79,6 +107,8 @@ function value(run: RunState, events: GameEvent[], lanes: number[], rows: Map<nu
     } else if (e.t === "specialCreated") created++;
     else if (e.t === "specialFire") fired++;
     else if (e.t === "blocker") damaged++;
+    else if (e.t === "item") items++;
+    else if (e.t === "delivery") delivered++;
     else if (e.t === "score") score += e.delta;
   }
   return (
@@ -87,7 +117,10 @@ function value(run: RunState, events: GameEvent[], lanes: number[], rows: Map<nu
     created * 0.55 +
     fired * 0.25 +
     damaged * 0.4 +
+    items * 0.8 +
+    delivered * 6 +
     inLane * 1.2 +
+    laneDepth(run, lanes) * 0.1 +
     score / 30000
   );
 }
@@ -136,14 +169,15 @@ describe("баланс", () => {
       // Пул досок 0..7 с выходом на первой победе: контракт теста — «уровень
       // проходим хотя бы на одной доске», а не «боту везёт на первых трёх».
       // Жадный бот в один ход — грубый прокси игрока: он не планирует цепи из
-      // спецфишек, поэтому уровни с блокерами, требующими ракет/бомб (цепи 17 и
-      // 39, стена+два ингредиента 34, двенадцать пузырей 35), закрывает только
-      // на удачной стартовой доске. Замер по всем уровням: максимум нужен 7-й
-      // сид (34/35 выигрываются им за 5 и 17 ходов — с запасом, не впритык),
-      // 17/39 — 3-й. Непрерывный пул [0..7] покрывает каждый уровень, ничего не
-      // черри-пичит и не ослабляет дизайн: досок просто должно хватать самым
-      // дисперсионным финальным уровням. Живой игрок с ретраями и навыком берёт
-      // их надёжнее, чем этот бот, так что запас проходимости здесь честный.
+      // спецфишек и не бережёт шахты, поэтому дисперсионные уровни — слизь 37 и
+      // 72, яйцо в четырёх шахтах 40, двенадцать пузырей 35, семь цветов поля 39
+      // и 66 — закрываются только на удачной стартовой доске. Замер по всем 75
+      // уровням: самый голодный — 40, ему нужен 6-й сид (и он же выигран впритык,
+      // 37 ходов из 42); остальные берутся на сидах 0–5. Непрерывный пул [0..7]
+      // покрывает каждый уровень, ничего не черри-пичит и не ослабляет дизайн:
+      // досок просто должно хватать самым дисперсионным финальным уровням. Живой
+      // игрок с ретраями, подсказкой и навыком берёт их надёжнее, чем этот бот,
+      // так что запас проходимости здесь честный.
       let won = false;
       for (const s of [0, 1, 2, 3, 4, 5, 6, 7]) {
         if (play(level, level.id * 7919 + s * 104729)[0]) {

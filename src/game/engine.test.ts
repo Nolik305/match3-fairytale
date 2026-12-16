@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { createRun, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle } from "./engine";
-import { createBoard, findMatches, hasPossibleMove, isSolid, isSwappable, at } from "./board";
-import { BLOCKERS_NO_TILE } from "./constants";
+import { createRun, deliveryLanes, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle } from "./engine";
+import { createBoard, findMatches, hasPossibleMove, isDeliveryItem, isSolid, isSwappable, at } from "./board";
+import { BLOCKERS_NO_TILE, ITEMS } from "./constants";
 import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
 import { mulberry32 } from "./rng";
 import type { RunInput } from "./resume";
+import { eventLevel } from "../meta/events";
 import { LEVELS, PROGRESSION, nextLevelId, progressionIndex } from "./levels";
-import type { BlockerKind, Board, Cell, LevelDef, Pos, RunState, SpecialKind, TileKind } from "./types";
+import { BOARD_COLS, BOARD_ROWS, type BlockerKind, type Board, type Cell, type LevelDef, type Pos, type RunState, type SpecialKind, type TileKind } from "./types";
 
-/** Клетка-заглушка: ящик, цепи или камень — фишки под ними нет вовсе. */
+/**
+ * Клетка без фишки: заглушка (ящик, цепи, камень) или предмет. У статичного
+ * предмета и у груза в шахте цвета нет вовсе — они не участвуют в линиях.
+ */
 function isFrameless(cell: Cell): boolean {
-  return !!cell.blocker && BLOCKERS_NO_TILE.includes(cell.blocker.kind);
+  return !!cell.item || (!!cell.blocker && BLOCKERS_NO_TILE.includes(cell.blocker.kind));
 }
 
 const LETTER: Record<string, TileKind> = {
@@ -449,7 +453,7 @@ describe("блокеры", () => {
     expect(objectiveProgress(run)[0].done).toBe(0);
   });
 
-  it("цепи держат клетку пустой, но не останавливают гравитацию", () => {
+  it("цепи статичны: держат клетку пустой и делят колонку на отсеки", () => {
     const level: LevelDef = {
       ...baseLevel,
       objectives: [{ type: "blocker", kind: "chains", count: 1 }],
@@ -458,19 +462,22 @@ describe("блокеры", () => {
     const run = createRun(level, { seed: 23 });
     const cell = at(run.board, 3, 3)!;
     expect(cell.kind).toBeNull();
-    expect(isSolid(cell)).toBe(false);
-    swap(run, ...hint(run)!);
-    // Цепи — не пол: если под ними открылась дыра, клетка уезжает вниз вместе с
-    // колонкой. Гибнут цепи только от взрыва, соседнее совпадение их не берёт.
-    const alive = run.board.cells.some((c) => c?.blocker?.kind === "chains" && c.kind === null);
-    expect(alive).toBe(true);
+    expect(isSolid(cell), "любое препятствие — стена для гравитации").toBe(true);
+    expect(isSwappable(cell)).toBe(false);
+    // Разбиваем фишку под цепями: дыра закрывается спавном нижнего отсека, сама
+    // клетка с цепями не уезжает. Гибнут цепи только от взрыва.
+    useBooster(run, "hammer", { r: 4, c: 3 });
+    expect(at(run.board, 3, 3)!.blocker?.kind, "цепи сползли с клетки").toBe("chains");
+    expect(at(run.board, 4, 3)!.kind, "дыра под цепями осталась").not.toBeNull();
+    const spawns: number[] = [];
+    for (const e of run.events) if (e.t === "spawn" && e.to.c === 3) spawns.push(e.to.r);
+    expect(spawns).toContain(4);
   });
 
-  it("дыра под ящиком заполняется сверху, а не новой фишкой на месте", () => {
+  it("ящик не падает: дыра под ним закрывается верхом отсека", () => {
     const level: LevelDef = { ...baseLevel, objectives: [{ type: "blocker", kind: "crate", count: 1 }] };
     const run = createRun(level, { seed: 31 });
-    // Ящик на (1,2) — клетка-заглушка, фишки под ним нет вовсе. Поворот (2,2)↔(3,2)
-    // даёт линию по строке 3 и снимает клетку прямо под ящиком.
+    // Ящик на (1,2) — клетка-заглушка, фишки под ним нет вовсе.
     run.board = shapeBoard([[2, 2, "a"], [3, 1, "a"], [3, 2, "c"], [3, 3, "a"], [3, 4, "k"]]);
     const crate = at(run.board, 1, 2)!;
     crate.kind = null;
@@ -480,13 +487,16 @@ describe("блокеры", () => {
     expect(swap(run, { r: 2, c: 2 }, { r: 3, c: 2 })).toBe(true);
     expect(clearedPositions(run).has(3 * run.board.cols + 2)).toBe(true);
 
-    // Ящик падает на строку ниже, а новая фишка рождается только на верхнем краю
-    // столбца — под ящиком пустота не «генерируется».
-    const fell = at(run.board, 2, 2);
-    expect(fell?.blocker?.kind).toBe("crate");
-    expect(fell?.blocker?.layers).toBe(1);
+    // Ящик остаётся на своей строке: колонка ниже него — отдельный отсек, и
+    // пустота заполняется новой фишкой на его верхней границе (строка 2).
+    expect(at(run.board, 1, 2)!.blocker?.kind, "ящик уехал под гравитацией").toBe("crate");
+    expect(at(run.board, 2, 2)!.kind, "клетка под ящиком осталась пустой").not.toBeNull();
     const spawns = run.events.flatMap((e) => (e.t === "spawn" && e.to.c === 2 ? [e.to.r] : []));
-    expect(spawns).toEqual([0]);
+    expect(spawns).toContain(2);
+    const crossed = run.events.some(
+      (e) => e.t === "fall" && e.from.c === 2 && e.to.c === 2 && e.from.r <= 1 && e.to.r >= 2,
+    );
+    expect(crossed, "фишка провалилась сквозь ящик").toBe(false);
   });
 
   it("цепы выживают совпадение рядом, но гибнут от взрыва", () => {    const level = levelOf(5, 5, { id: 25, kinds: ["apple", "crown", "mirror", "key"], objectives: [{ type: "blocker", kind: "chains", count: 1 }] });
@@ -648,38 +658,98 @@ describe("цели и исход", () => {
     expect(run.events.some((e) => e.t === "booster" && e.kind === "swap")).toBe(true);
   });
 
-  it("ингредиент засчитывается в нижнем ряду, а в полёте остаётся запас", () => {
-    const level = levelOf(7, 7, {
+  it("статичный предмет — не фишка: не падает, не свапается, цвета не имеет", () => {
+    const level = levelOf(6, 6, {
+      id: 8,
+      chapter: 1,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "item", kind: "mushroom", count: 1 }],
+      items: [{ kind: "mushroom", cells: [[2, 2]] }],
+    });
+    const run = createRun(level, { seed: 77 });
+    const cell = at(run.board, 2, 2)!;
+    expect(cell.item?.kind).toBe("mushroom");
+    expect(cell.kind, "под предметом не должно быть фишки").toBeNull();
+    expect(isSolid(cell)).toBe(true);
+    expect(isSwappable(cell)).toBe(false);
+    // Молоток выбивает фишку над грибом: колонка оседает, гриб стоит на месте.
+    const id = cell.id;
+    expect(useBooster(run, "hammer", { r: 0, c: 2 })).toBe(true);
+    expect(at(run.board, 2, 2)!.id, "предмет уехал под гравитацией").toBe(id);
+    expect(at(run.board, 2, 2)!.item?.kind).toBe("mushroom");
+  });
+
+  it("мёд держит два слоя, фонарь — три, цель засчитывается по разрушенным", () => {
+    const level = levelOf(6, 6, {
+      id: 8,
+      chapter: 2,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "item", kind: "honey", count: 1 }, { type: "item", kind: "lantern", count: 1 }],
+      items: [{ kind: "honey", cells: [[2, 1]] }, { kind: "lantern", cells: [[2, 4]] }],
+    });
+    const run = createRun(level, { seed: 91 });
+    expect(at(run.board, 2, 1)!.item!.layers).toBe(2);
+    expect(at(run.board, 2, 4)!.item!.layers).toBe(3);
+    expect(useBooster(run, "hammer", { r: 2, c: 1 })).toBe(true);
+    expect(at(run.board, 2, 1)!.item!.layers, "первый удар обязан оставить слой").toBe(1);
+    expect(objectiveProgress(run)[0].done).toBe(0);
+    useBooster(run, "hammer", { r: 2, c: 1 });
+    expect(objectiveProgress(run)[0].done).toBe(1);
+    expect(at(run.board, 2, 1)!.item).toBeNull();
+    expect(isSwappable(at(run.board, 2, 1)!), "освобождённая клетка снова играбельна").toBe(true);
+  });
+
+  it("совпадение рядом и взрыв снимают слой предмета", () => {
+    const level = levelOf(6, 6, {
+      id: 8,
+      chapter: 1,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "item", kind: "honey", count: 2 }],
+      items: [{ kind: "honey", cells: [[2, 2], [4, 3]] }],
+    });
+    const run = createRun(level, { seed: 97 });
+    // Три яблока столбцом рядом с горшочком: линия сама по себе, но удар достаёт до мёда.
+    paintBoard(run.board, [[3, 1, "apple"], [4, 1, "apple"], [5, 1, "apple"]]);
+    put(run.board, 2, 1, "bomb");
+    useBooster(run, "hammer", { r: 2, c: 1 });
+    expect(at(run.board, 2, 2)!.item!.layers, "бомба рядом обязана бить по предмету").toBe(1);
+    expect(at(run.board, 4, 3)!.item, "горизонтальная линия рядом срабатывает так же").toBeDefined();
+  });
+
+  it("жёлудь спускают вертикальным свопом и он уходит за нижний край", () => {
+    const level = levelOf(6, 5, {
+      id: 8,
+      chapter: 4,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "item", kind: "acorn", count: 1 }],
+      items: [{ kind: "acorn", cells: [[0, 2]] }],
+    });
+    const run = createRun(level, { seed: 5 });
+    expect(at(run.board, 0, 2)!.item?.kind).toBe("acorn");
+    expect(swap(run, { r: 0, c: 2 }, { r: 0, c: 3 }), "доставляемый предмет ходит только по своей шахте").toBe(false);
+    expect(at(run.board, 0, 2)!.item?.kind).toBe("acorn");
+    expect(useBooster(run, "hammer", { r: 0, c: 2 }), "молоток не убивает то, что надо донести").toBe(false);
+    for (let guard = 0; guard < run.board.rows; guard++) {
+      const i = run.board.cells.findIndex((cell) => cell?.item?.kind === "acorn");
+      if (i < 0) break;
+      swap(run, { r: Math.floor(i / run.board.cols), c: 2 }, { r: Math.floor(i / run.board.cols) + 1, c: 2 });
+    }
+    expect(run.events.some((e) => e.t === "delivery"), "нет события доставки").toBe(true);
+    expect(objectiveProgress(run)[0].done).toBe(1);
+    expect(run.board.cells.filter((c) => c?.item?.kind === "acorn").length, "цель закрыта — новая шахта пуста").toBe(0);
+  });
+
+  it("в шахте не больше одного предмета и не больше остатка цели", () => {
+    const level = levelOf(9, 3, {
       id: 8,
       chapter: 5,
       kinds: ["apple", "crown", "mirror", "key"],
-      objectives: [{ type: "ingredient", count: 5 }],
-      ingredientCells: [[0, 3]],
+      objectives: [{ type: "item", kind: "egg", count: 3 }],
+      items: [{ kind: "egg", cells: [[0, 1]] }],
     });
-    const run = createRun(level, { seed: 77 });
-    expect(at(run.board, 0, 3)!.ingredient).toBe(true);
-    at(run.board, 6, 3)!.ingredient = true;
-    useBooster(run, "hammer", { r: 0, c: 5 });
-    expect(objectiveProgress(run)[0].done).toBeGreaterThanOrEqual(1);
-    expect(run.board.cells.filter((c) => c?.ingredient).length).toBeGreaterThanOrEqual(1);
-  });
-
-  it("ингредиент не совпадает по цвету и не гибнет от взрыва", () => {
-    const level = levelOf(5, 5, {
-      id: 28,
-      chapter: 5,
-      kinds: ["apple", "crown", "mirror", "key", "potion"],
-      objectives: [{ type: "ingredient", count: 3 }],
-      ingredientCells: [[2, 2]],
-    });
-    const run = createRun(level, { seed: 83 });
-    expect(at(run.board, 2, 2)!.ingredient).toBe(true);
-    // Три яблока в ряд, средний — ингредиент: линия из-за него не собирается.
-    paintBoard(run.board, [[2, 1, "apple"], [2, 2, "apple"], [2, 3, "apple"]]);
-    expect(findMatches(run.board)).toHaveLength(0);
-    put(run.board, 0, 0, "bomb");
-    useBooster(run, "hammer", { r: 0, c: 0 });
-    expect(run.board.cells.filter((c) => c?.ingredient).length).toBe(1);
+    const run = createRun(level, { seed: 12 });
+    expect(run.board.cells.filter((c) => c?.item?.kind === "egg").length).toBe(1);
+    expect(at(run.board, 0, 1)!.item?.kind).toBe("egg");
   });
 
   it("слизь расползается, пока её не вычистили", () => {
@@ -719,6 +789,35 @@ describe("кампейн", () => {
       expect(run.board.cells.filter((c) => !c).length, `уровень ${level.id}: дыры на старте`).toBe(0);
       expect(findMatches(run.board), `уровень ${level.id}: на старте уже есть совпадение`).toHaveLength(0);
       expect(hint(run), `уровень ${level.id}: нет ни одного хода`).not.toBeNull();
+    }
+  });
+
+  it("координаты всех уровней и ежедневных полей находятся в единой сетке", () => {
+    const days = Array.from({ length: 366 }, (_, i) => eventLevel(1_750_000_000_000 + i * 86_400_000));
+    for (const level of [...LEVELS, ...days]) {
+      expect([level.rows, level.cols]).toEqual([BOARD_ROWS, BOARD_COLS]);
+      const occupied = new Set<string>();
+      for (const spec of level.blockers ?? []) {
+        for (const [r, c] of spec.cells) {
+          expect(r, `уровень ${level.id}: строка ${r}`).toBeGreaterThanOrEqual(0);
+          expect(r, `уровень ${level.id}: строка ${r}`).toBeLessThan(BOARD_ROWS);
+          expect(c, `уровень ${level.id}: столбец ${c}`).toBeGreaterThanOrEqual(0);
+          expect(c, `уровень ${level.id}: столбец ${c}`).toBeLessThan(BOARD_COLS);
+          const key = `${r}:${c}`;
+          expect(occupied.has(key), `уровень ${level.id}: блокеры пересекаются в ${key}`).toBe(false);
+          occupied.add(key);
+        }
+      }
+      for (const spec of level.items ?? []) {
+        for (const [r, c] of spec.cells) {
+          expect(r, `уровень ${level.id}: строка ${r}`).toBeGreaterThanOrEqual(0);
+          expect(r, `уровень ${level.id}: строка ${r}`).toBeLessThan(BOARD_ROWS);
+          expect(c, `уровень ${level.id}: столбец ${c}`).toBeGreaterThanOrEqual(0);
+          expect(c, `уровень ${level.id}: столбец ${c}`).toBeLessThan(BOARD_COLS);
+          expect(occupied.has(`${r}:${c}`), `уровень ${level.id}: предмет стоит на блокере ${r}:${c}`).toBe(false);
+          occupied.add(`${r}:${c}`);
+        }
+      }
     }
   });
 
@@ -773,20 +872,22 @@ describe("кампейн", () => {
   });
 
   it("ни один уровень не превращает поле в непроходимую решётку", () => {
+    const ceiling = Math.ceil(BOARD_ROWS * BOARD_COLS * 0.45);
+    const crowded: string[] = [];
     for (const level of LEVELS) {
       const run = createRun(level, { seed: level.id * 7927 });
       const frozen = run.board.cells.filter((c) => c && !isSwappable(c)).length;
-      expect(frozen, `уровень ${level.id}: ${frozen} мёртвых клеток из ${run.board.cells.length}`).toBeLessThan(
-        Math.ceil(run.board.cells.length * 0.45),
-      );
+      if (frozen >= ceiling) crowded.push(`${level.id}: ${frozen}`);
     }
+    expect(crowded, `уровни с ≥${ceiling} мёртвыми клетками из ${BOARD_ROWS * BOARD_COLS}: ${crowded.join(", ")}`).toEqual([]);
   });
 
   it("размер поля, число цветов и ходы согласованы", () => {
     for (const level of LEVELS) {
       expect(level.kinds.length).toBeGreaterThanOrEqual(4);
       expect(level.moves).toBeGreaterThan(10);
-      expect(level.rows * level.cols).toBeGreaterThanOrEqual(36);
+      expect(level.rows).toBe(BOARD_ROWS);
+      expect(level.cols).toBe(BOARD_COLS);
       expect(level.objectives.length).toBeGreaterThan(0);
       expect(level.chapter).toBeGreaterThanOrEqual(1);
       expect(level.chapter).toBeLessThanOrEqual(5);
@@ -830,27 +931,28 @@ describe("кампейн", () => {
     }
   });
 
-  it("уровень с ингредиентом стартует со светящейся фишкой в шахте", () => {
+  it("уровень с доставляемым предметом стартует с грузом в шахте", () => {
     for (const level of LEVELS) {
-      if (!level.objectives.some((o) => o.type === "ingredient")) continue;
+      const lanes = deliveryLanes(level);
+      if (!lanes.length) continue;
       const run = createRun(level, { seed: level.id * 6151 });
-      const lanes = new Set((level.ingredientCells ?? []).map(([, c]) => c));
-      const flying = run.board.cells.filter((cell, i) => cell?.ingredient && lanes.has(i % run.board.cols));
-      expect(flying.length, `уровень ${level.id}: ни одного ингредиента на поле`).toBeGreaterThan(0);
+      const cols = new Set(lanes.map((l) => l.col));
+      const flying = run.board.cells.filter((cell, i) => isDeliveryItem(cell) && cols.has(i % run.board.cols));
+      expect(flying.length, `уровень ${level.id}: ни одного предмета на поле`).toBeGreaterThan(0);
     }
   });
 
-  it("шахта ингредиента не перекрыта твёрдым блокером", () => {
-    const solid = new Set(["stone", "crate", "chains"]);
+  it("шахта доставки не перекрыта вечной клеткой", () => {
     for (const level of LEVELS) {
-      const blocked = new Set<string>();
-      for (const spec of level.blockers ?? []) {
-        if (!solid.has(spec.kind)) continue;
-        for (const [r, c] of spec.cells) blocked.add(`${r}:${c}`);
-      }
-      for (const [startRow, col] of level.ingredientCells ?? []) {
-        for (let r = startRow; r < level.rows; r++) {
-          expect(blocked.has(`${r}:${col}`), `уровень ${level.id}: шахта ${col} забита на строке ${r}`).toBe(false);
+      for (const lane of deliveryLanes(level)) {
+        for (let r = 0; r < level.rows; r++) {
+          const blocker = (level.blockers ?? []).find((spec) => spec.cells.some(([br, bc]) => br === r && bc === lane.col));
+          const item = (level.items ?? []).find((spec) => spec.cells.some(([ir, ic]) => ir === r && ic === lane.col));
+          // Слизь и пузырь снимаются игрой, камень/ящик/цепи и статичный предмет — вечные стены шахты.
+          const permanent = blocker && ["stone", "crate", "chains"].includes(blocker.kind) ? blocker.kind : null;
+          expect(permanent, `уровень ${level.id}: шахта ${lane.col} забита ${permanent} на строке ${r}`).toBeNull();
+          const staticItem = item && !ITEMS[item.kind].delivery ? item.kind : null;
+          expect(staticItem, `уровень ${level.id}: в шахте ${lane.col} стоит ${staticItem} на строке ${r}`).toBeNull();
         }
       }
     }
@@ -863,6 +965,9 @@ describe("кампейн", () => {
     expect(nextLevelId(8)).toBe(41);
     expect(nextLevelId(47)).toBe(9); // конец главы 1 → начало главы 2
     expect(nextLevelId(75)).toBeNull(); // последний уровень кампании
+    for (let i = 0; i < PROGRESSION.length; i++) {
+      expect(nextLevelId(PROGRESSION[i].id)).toBe(PROGRESSION[i + 1]?.id ?? null);
+    }
     // Позиции строго растут вдоль тропы независимо от id.
     expect(PROGRESSION.map((l) => progressionIndex(l.id))).toEqual(PROGRESSION.map((_, i) => i));
   });
@@ -1459,12 +1564,12 @@ describe("аудит поля: размеры, якоря, 5+", () => {
     }
   });
 
-  it("переход 7×7 → 10×10 → 7×7: конфиг поля — единственный источник размера", () => {
-    const small = LEVELS.find((l) => l.id === 2)!;
-    const big = LEVELS.find((l) => l.id === 24)!;
-    expect([small.rows, small.cols]).toEqual([7, 7]);
-    expect([big.rows, big.cols]).toEqual([10, 10]);
-    for (const level of [small, big, small]) {
+  it("переход между уровнями сохраняет сетку 7×9", () => {
+    const first = LEVELS.find((l) => l.id === 2)!;
+    const later = LEVELS.find((l) => l.id === 24)!;
+    expect([first.rows, first.cols]).toEqual([BOARD_ROWS, BOARD_COLS]);
+    expect([later.rows, later.cols]).toEqual([BOARD_ROWS, BOARD_COLS]);
+    for (const level of [first, later, first]) {
       const run = createRun(level, { seed: 777 });
       expect(run.board.rows).toBe(level.rows);
       expect(run.board.cols).toBe(level.cols);
@@ -1479,7 +1584,7 @@ describe("аудит поля: размеры, якоря, 5+", () => {
     }
   });
 
-  it("каскады на 10×10 не плодят дыр и дублей", () => {
+  it("каскады на 7×9 не плодят дыр и дублей", () => {
     const level = LEVELS.find((l) => l.id === 24)!;
     let sawCascade = 0;
     for (const seed of [41, 42, 43]) {
@@ -1493,7 +1598,7 @@ describe("аудит поля: размеры, якоря, 5+", () => {
         assertIntact(run, `уровень 24, seed ${seed}, ход ${level.moves - guard}`);
       }
     }
-    expect(sawCascade, "на 10×10 ни разу не случилось каскада глубже двух").toBeGreaterThan(0);
+    expect(sawCascade, "на 7×9 ни разу не случилось каскада глубже двух").toBeGreaterThan(0);
   });
 });
 

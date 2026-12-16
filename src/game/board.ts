@@ -1,5 +1,5 @@
-import { BLOCKERS_NO_TILE, BLOCKERS_SOLID } from "./constants";
-import type { Board, Cell, LevelDef, Pos, TileKind } from "./types";
+import { BLOCKERS_NO_TILE, ITEMS } from "./constants";
+import type { Board, Cell, ItemKind, LevelDef, Pos, TileKind } from "./types";
 import type { Rng } from "./rng";
 
 export function idx(board: Board, r: number, c: number): number {
@@ -7,35 +7,40 @@ export function idx(board: Board, r: number, c: number): number {
 }
 
 export function at(board: Board, r: number, c: number): Cell | null {
-  if (r < 0 || c < 0 || r >= board.rows || c >= board.cols) return null;
+  if (!inBounds(board, r, c)) return null;
   return board.cells[idx(board, r, c)];
 }
 
 export function inBounds(board: Board, r: number, c: number): boolean {
-  return r >= 0 && c >= 0 && r < board.rows && c < board.cols;
+  return Number.isInteger(r) && Number.isInteger(c) && r >= 0 && c >= 0 && r < board.rows && c < board.cols;
 }
 
 /**
- * Через клетку не идёт гравитация: камень и любые immutable-клетки. Ящик и цепи
- * клетку занимают, но падают вместе с колонкой — дыра под разбитым ящиком
- * заполняется сверху, а не новой фишкой на месте (см. BLOCKERS_SOLID).
+ * Статичная клетка — то, что не едет под гравитацией и делит колонку на отсеки:
+ * камень, лёд, замок, цепи, ящик, пузырь, слизь и статичный предмет. Раньше границей
+ * отсека был только камень, поэтому лёд с фишкой внутри уезжал вниз как обычная
+ * плитка: препятствие в этом поле живёт на своём месте, пока его не разбили.
  */
 export function isSolid(cell: Cell | null): boolean {
-  if (!cell) return false;
-  if (cell.immutable) return true;
-  return !!cell.blocker && BLOCKERS_SOLID.includes(cell.blocker.kind);
+  return !!cell && (cell.immutable || !!cell.blocker || (!!cell.item && !ITEMS[cell.item.kind].delivery));
+}
+
+/** Колонки, через которые доставляемые предметы уходят с поля. */
+export function deliveryExits(level: LevelDef): number[] {
+  return level.exits ?? [...new Set((level.items ?? []).filter((s) => ITEMS[s.kind].delivery).flatMap((s) => s.cells.map(([, c]) => c)))];
 }
 
 /**
- * Живая клетка: с фишкой, без камня и без блокера, который держит фишку намертво.
+ * Живая клетка: фишку на ней можно двигать и ставить в линию.
  *
- * Лёд замораживает фишку наравне с замком: её нельзя повернуть и нельзя поставить
- * в линию — лёд снимается только совпадением по соседству (или взрывом). Оставь
- * его здесь свободным, и «решётка изо льда» превращается в поле, где половина
- * фишек крутится как ни в чём не бывало.
+ * Лёд и замок замораживают фишку наравне с камнем: её нельзя повернуть и нельзя
+ * свести в линию — снимаются только совпадением по соседству (или взрывом). Оставь
+ * её здесь свободной, и «решётка изо льда» превращается в поле, где половина фишек
+ * крутится как ни в чём не бывало. Слизь — исключение: она пачкает клетку, но не
+ * держит фишку, и при свопе остаётся на месте (см. swap в движке).
  */
 export function isFreeCell(cell: Cell | null): cell is Cell {
-  if (!cell || !cell.kind || cell.immutable) return false;
+  if (!cell || !cell.kind || cell.immutable || cell.item) return false;
   const b = cell.blocker?.kind;
   return b === undefined || b === "slime";
 }
@@ -43,17 +48,42 @@ export function isFreeCell(cell: Cell | null): cell is Cell {
 /** Участвует ли фишка в совпадениях по цвету прямо сейчас. */
 export function isMatchable(cell: Cell | null): cell is Cell {
   if (!isFreeCell(cell)) return false;
-  // Ингредиент не совпадается и не взрывается: его нужно спустить вниз целым.
-  if (cell.ingredient) return false;
   return cell.special !== "prism" && cell.special !== "star";
 }
 
 /**
  * Можно ли брать клетку в своп руками игрока. Призма и звезда не совпадают по
- * цвету, но именно свопом их и запускают, поэтому они сюда входят.
+ * цвету, но именно свопом их и запускают, поэтому они сюда входят. Доставляемый
+ * предмет — тоже: его спускают по шахте именно свапом, а не ожиданием каскада.
  */
 export function isSwappable(cell: Cell | null): cell is Cell {
-  return isFreeCell(cell);
+  if (!cell || cell.immutable) return false;
+  if (cell.item) return ITEMS[cell.item.kind].delivery;
+  if (!cell.kind) return false;
+  const b = cell.blocker?.kind;
+  return b === undefined || b === "slime";
+}
+
+/** Доставляемый предмет: жёлудь/яйцо, которых спускают шахтой до нижнего края. */
+export function isDeliveryItem(cell: Cell | null): cell is Cell & { item: NonNullable<Cell["item"]> } {
+  return !!cell?.item && ITEMS[cell.item.kind].delivery;
+}
+
+/**
+ * Правила хода руками. Доставляемый предмет едет только по своей шахте —
+ * вертикально, вниз и только по чистым клеткам: вбок ингредиент не сдвигают, а в
+ * клетку со льдом или замком он входит навсегда — предмет не совпадает и блокер с
+ * него уже никто не снимет. Вверх груз тоже не пускаем: подсказка иначе гоняла бы
+ * предмет туда-сюда, тратя ходы и не приближая цель.
+ */
+export function canSwapCells(ca: Cell | null, cb: Cell | null, a: Pos, b: Pos): boolean {
+  if (!isSwappable(ca) || !isSwappable(cb)) return false;
+  if (isDeliveryItem(ca) || isDeliveryItem(cb)) {
+    if (a.c !== b.c || ca!.blocker || cb!.blocker) return false;
+    if (isDeliveryItem(ca) && b.r <= a.r) return false;
+    if (isDeliveryItem(cb) && a.r <= b.r) return false;
+  }
+  return true;
 }
 
 export function defaultLayers(kind: string): number {
@@ -66,7 +96,19 @@ export function defaultLayers(kind: string): number {
 }
 
 export function makeCell(board: Board, kind: TileKind | null): Cell {
-  return { id: board.nextId++, kind, special: null, blocker: null, immutable: false, ingredient: false };
+  return { id: board.nextId++, kind, special: null, blocker: null, immutable: false, item: null };
+}
+
+/** Клетка-предмет: своей фишки у неё нет — предмет занимает клетку целиком. */
+export function makeItemCell(board: Board, kind: ItemKind, layers?: number): Cell {
+  return {
+    id: board.nextId++,
+    kind: null,
+    special: null,
+    blocker: null,
+    immutable: false,
+    item: { kind, layers: layers ?? ITEMS[kind].layers },
+  };
 }
 
 /** Ставит фишку, не создавая готовую линию из трёх и квадрат 2×2. */
@@ -85,6 +127,26 @@ function fillCell(board: Board, r: number, c: number, kinds: TileKind[], rng: Rn
   const cell = makeCell(board, source[Math.floor(rng() * source.length)]);
   board.cells[idx(board, r, c)] = cell;
   return cell;
+}
+
+/**
+ * Размечает статичные предметы уровня. Доставляемые (жёлудь, яйцо) здесь не
+ * ставятся: их шахты наполняет движок, иначе стартовая раскладка «съела» бы
+ * половину цели до первого хода. Фишки под предметом нет — он занимает клетку
+ * сам, как блокер.
+ */
+function placeItems(board: Board, level: LevelDef): void {
+  for (const spec of level.items ?? []) {
+    if (ITEMS[spec.kind].delivery) continue;
+    for (const [r, c] of spec.cells) {
+      if (!inBounds(board, r, c)) continue;
+      const cell = board.cells[idx(board, r, c)];
+      if (!cell || cell.blocker) continue;
+      cell.kind = null;
+      cell.special = null;
+      cell.item = { kind: spec.kind, layers: spec.layers ?? ITEMS[spec.kind].layers };
+    }
+  }
 }
 
 export function createBoard(level: LevelDef, rng: Rng): Board {
@@ -123,7 +185,7 @@ export function createBoard(level: LevelDef, rng: Rng): Board {
           special: null,
           blocker: { kind: spec.kind, layers },
           immutable: spec.kind === "stone",
-          ingredient: false,
+          item: null,
         };
       } else {
         const cell = board.cells[i] ?? fillCell(board, r, c, level.kinds, rng);
@@ -132,13 +194,7 @@ export function createBoard(level: LevelDef, rng: Rng): Board {
     }
   }
 
-  for (const [r, c] of level.ingredientCells ?? []) {
-    const cell = board.cells[idx(board, r, c)];
-    if (cell) {
-      cell.ingredient = true;
-      cell.kind = level.kinds[0];
-    }
-  }
+  placeItems(board, level);
 
   return board;
 }
@@ -338,9 +394,12 @@ function trySwapMatches(board: Board, a: Pos, b: Pos): boolean {
   const ib = idx(board, b.r, b.c);
   const ca = board.cells[ia];
   const cb = board.cells[ib];
-  if (!isSwappable(ca) || !isSwappable(cb)) return false;
-  // Призма меняется с чем угодно — это всегда валидный ход.
+  if (!canSwapCells(ca, cb, a, b)) return false;
+  // Призма и звезда меняются с чем угодно — это всегда валидный ход.
   if (ca?.special === "prism" || cb?.special === "prism" || ca?.special === "star" || cb?.special === "star") return true;
+  // Спустить предмет по шахте — ход самостоятельный: совпадения он не даёт, но
+  // приближает цель, и без этой строки подсказка на таких уровнях молчала бы.
+  if (isDeliveryItem(ca) || isDeliveryItem(cb)) return true;
   board.cells[ia] = cb;
   board.cells[ib] = ca;
   const ok = findMatches(board).length > 0;

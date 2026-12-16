@@ -14,9 +14,9 @@
  */
 
 import Phaser from "phaser";
-import { createRun, hint, swap } from "../src/game/engine";
+import { createRun, hint, objectiveProgress, swap } from "../src/game/engine";
 import { getLevel } from "../src/game/levels";
-import { SPECIAL_TEXTURES, TILES } from "../src/game/constants";
+import { BLOCKER_TEXTURES, ITEMS, SPECIAL_TEXTURES, TILES } from "../src/game/constants";
 import { BootScene } from "../src/phaser/BootScene";
 import { GameScene } from "../src/phaser/GameScene";
 import type { ResumeSnapshot } from "../src/game/resume";
@@ -42,6 +42,8 @@ interface BoardScene {
 interface SceneInternals extends BoardScene {
   ftuePair: [Pos, Pos] | null;
   inputs: unknown[];
+  onDown(pointer: { x: number; y: number; isDown: boolean }): void;
+  onMove(pointer: { x: number; y: number; isDown: boolean }): void;
   snapshot(): ResumeSnapshot | null;
 }
 
@@ -76,6 +78,7 @@ const H = {
   clash: 0,
   worst: 0,
   worstAt: null as Hit | null,
+  onFrame: null as (() => void) | null,
 };
 
 function reset(): void {
@@ -150,14 +153,26 @@ function sample(): void {
   if (co || worst > 0.15 || dup) H.trace.push(hit);
 }
 
+/**
+ * Кадровый привод: `pump` не должен глотать исключение сцены. Без этой обёртки
+ * ошибка в create() выглядела бы как «сцена не готова» — таймаут вместо стектрейса.
+ */
+let pumpError: string | null = null;
+
 function pump(n: number): void {
   const g = H.g;
-  if (!g) return;
+  if (!g || pumpError) return;
   for (let i = 0; i < n; i++) {
     H.vt += 16.7;
-    g.loop.step(H.vt);
+    try {
+      g.loop.step(H.vt);
+    } catch (e) {
+      pumpError = String(e instanceof Error ? `${e.message} @ ${(e.stack ?? "").split("\n")[1]?.trim()}` : e);
+      return;
+    }
     H.frames++;
     if (H.rec) sample();
+    H.onFrame?.();
     snapshot();
   }
 }
@@ -176,7 +191,7 @@ const tick = (): Promise<void> =>
 async function settle(fn: () => boolean, maxMs: number): Promise<boolean> {
   const t0 = Date.now();
   while (!fn()) {
-    if (Date.now() - t0 > maxMs) return false;
+    if (pumpError || Date.now() - t0 > maxMs) return false;
     pump(6);
     await tick();
   }
@@ -221,6 +236,7 @@ export async function boot(levelId: number, seed = 7, opts: { ftue?: boolean; re
   }
   H.vt = 0;
   H.frames = 0;
+  pumpError = null;
   reset();
   const game = new Phaser.Game({
     type: Phaser.CANVAS,
@@ -244,13 +260,53 @@ export async function boot(levelId: number, seed = 7, opts: { ftue?: boolean; re
     onFinish: () => {},
     onBooster: () => {},
   });
-  const ok = await settle(() => {
+  const sceneReady = (): boolean => {
     const sc = game.scene.getScene("game") as unknown as BoardScene | undefined;
     if (!sc || !sc.run || sc.tiles.size === 0 || sc.busy) return false;
     H.sc = sc;
     return true;
-  }, 8000);
-  if (!ok) return { fail: "scene not ready" };
+  };
+  // Цикл стартует сам только если страница успела стать видимой. В скрытой вкладке
+  // три дефолтные base64-текстуры Phaser не доносят LOAD до TextureManager, игра
+  // застревает между boot и start — подталкиваем именно этот шаг, остальное
+  // (загрузчик, твины) делает pump.
+  if (!(await settle(() => game.isRunning, 300))) {
+    const gx = game as unknown as { boot?: () => void; texturesReady?: () => void; start?: () => void };
+    if (!game.isBooted) gx.boot?.();
+    gx.texturesReady?.();
+    if (!game.isRunning) gx.start?.();
+  }
+  // Поле появляется позже: BootScene грузит атласы, GameScene строит спрайты.
+  const ok = await settle(sceneReady, 9000);
+  if (!ok) {
+    const sc = game.scene.getScene("game") as unknown as BoardScene | undefined;
+    const gx = game as unknown as { canvas?: unknown; renderer?: unknown };
+    const list = (game.scene as unknown as { scenes: { sys?: { status?: number }; scene?: { key?: string } }[] }).scenes ?? [];
+    const boot = game.scene.getScene("boot") as unknown as {
+      load?: { progress?: number; isLoading?: boolean; list?: Iterable<{ key: string; state: number; src: string }> };
+    } | undefined;
+    const stuck = [...(boot?.load?.list ?? [])].filter((f) => f.state < 4).map((f) => `${f.key} st=${f.state} ${f.src.slice(0, 28)}`);
+    return {
+      fail: "scene not ready",
+      diag: {
+        active: game.scene.isActive("game"),
+        scenes: list.map((s) => `${s.scene?.key}:${s.sys?.status}`),
+        loader: boot?.load ? `${boot.load.isLoading ? "идёт" : "стоит"} ${Math.round((boot.load.progress ?? 0) * 100)}% stuck=[${stuck.slice(0, 6).join(" | ")}]` : null,
+        hasRun: !!sc?.run,
+        tiles: sc?.tiles.size ?? -1,
+        textures: game.textures.getTextureKeys(),
+        running: game.isRunning,
+        isBooted: game.isBooted,
+        version: (Phaser as unknown as { VERSION?: string }).VERSION ?? null,
+        renderer: !!gx.renderer,
+        canvas: !!gx.canvas,
+        hidden: document.hidden,
+        readyState: document.readyState,
+        frames: H.frames,
+        pumpError,
+      },
+    };
+  }
   drive();
   const sc = H.sc as unknown as BoardScene;
   return {
@@ -304,6 +360,8 @@ async function play(label: string, a: Pos, b: Pos): Promise<Record<string, unkno
     if (e.t === "swap" || e.t === "swapBack" || e.t === "invalidSwap") return `${e.t} ${e.a.r},${e.a.c}>${e.b.r},${e.b.c}`;
     if (e.t === "specialCreated") return `made ${e.pos.r},${e.pos.c}`;
     if (e.t === "specialFire") return `fire ${e.pos.r},${e.pos.c}`;
+    if (e.t === "item") return `item ${e.pos.r},${e.pos.c} ${e.kind}${e.destroyed ? " gone" : ` left ${e.layers}`}`;
+    if (e.t === "delivery") return `delivery ${e.pos.r},${e.pos.c} ${e.kind}`;
     return e.t;
   });
   return {
@@ -399,6 +457,8 @@ export async function playout(levelId: number, seed = 7, maxMoves = 24): Promise
  */
 function expectedFrame(cell: Cell): string | null {
   if (cell.special) return SPECIAL_TEXTURES[cell.special];
+  // Предмет стоит в клетке вместо фишки: своя картинка, как в GameScene.frameFor.
+  if (cell.item) return ITEMS[cell.item.kind].texture;
   if (cell.kind) return TILES[cell.kind]?.texture ?? null;
   return null;
 }
@@ -435,6 +495,9 @@ export function reconcile(): Record<string, unknown> {
     }
     const vis = visName(sprite);
     if (vis !== frame) problems.push(`${pos}: текстура ${vis} ≠ board ${frame} (${cell.kind ?? cell.special})`);
+    const x = sc.originX + (i % board.cols + 0.5) * sc.cell;
+    const y = sc.originY + (Math.floor(i / board.cols) + 0.5) * sc.cell;
+    if (Math.abs(sprite.x - x) > 1 || Math.abs(sprite.y - y) > 1) problems.push(`${pos}: фишка #${cell.id} осталась между клетками`);
   }
   for (const [id, sprite] of sc.tiles) {
     if (!liveIds.has(id)) problems.push(`sprite-сирота #${id} (${visName(sprite)}) не на board`);
@@ -585,16 +648,19 @@ export async function ftueTest(levelId = 1, seed = 7): Promise<unknown> {
     }
   }
   if (!wrong) return { fail: "no alternative valid swap" };
-  await sc.attemptSwap(wrong[0], wrong[1]);
+  const point = (p: Pos) => ({ x: sc.originX + (p.c + 0.5) * sc.cell, y: sc.originY + (p.r + 0.5) * sc.cell, isDown: true });
+  sc.onDown(point(wrong[0]));
+  sc.onMove(point(wrong[1]));
   pump(4);
   await tick();
   const rejected = sc.run.movesLeft === before && !!sc.ftuePair;
   const wrongApplied = digest(sc.run).slice(0, board.cells.length).join() !== digest(createRun(level, { seed })).slice(0, board.cells.length).join();
-  let done = false;
-  void sc.attemptSwap(pair[0], pair[1]).then(() => {
-    done = true;
-  });
-  const ok = await settle(() => done, 6000);
+  const rejectedAligned = Number(reconcile().problemCount) === 0;
+  const first = await play("обучающий ход", pair[0], pair[1]);
+  const accepted = sc.run.movesLeft === before - 1;
+  const firstInputs = sc.inputs.length;
+  const nextPair = sc.run.status === "playing" ? hint(sc.run) : null;
+  const next = nextPair ? await play("ход после обучения", nextPair[0], nextPair[1]) : null;
   let flag: unknown = "no-access";
   try {
     flag = localStorage.getItem("skaz:ftue:v1");
@@ -608,10 +674,16 @@ export async function ftueTest(levelId = 1, seed = 7): Promise<unknown> {
     seed,
     rejected,
     wrongApplied,
-    accepted: ok && sc.run.movesLeft === before - 1,
+    rejectedAligned,
+    accepted,
     pairCleared: !sc.ftuePair,
     flag,
-    inputs: sc.inputs.length,
+    inputs: firstInputs,
+    nextInputs: sc.inputs.length,
+    busy: sc.busy,
+    aligned: Number(reconcile().problemCount) === 0,
+    first,
+    next,
   };
 }
 
@@ -722,6 +794,12 @@ export function gravityReport(levelId: number, seed = 7, moves = 12): Record<str
           shuffles++;
         }
         shuffleEvents++;
+      } else if (e.t === "item") {
+        // Предмет собран или разбит: клетка освобождается и обязана пустеть в тени,
+        // иначе последующий влёт читается как «прыжок поверх живого предмета».
+        if (e.destroyed) shadow[key(e.pos.r, e.pos.c)] = null;
+      } else if (e.t === "delivery") {
+        shadow[key(e.pos.r, e.pos.c)] = null;
       } else if (e.t === "fall") {
         const from = key(e.from.r, e.from.c);
         const to = key(e.to.r, e.to.c);
@@ -955,6 +1033,283 @@ export async function traceMoves(levelId: number, seed = 7, moves = 6): Promise<
   return { levelId, seed, runs: out };
 }
 
+/**
+ * Живой прогон уровня с предметами и пузырями на настоящей сцене. Тесты движка
+ * проверяют события; здесь проверяется связка «событие → спрайт»: картинка
+ * предмета, неподвижность статичного, только вниз у груза, снятый спрайт у
+ * лопнувшего пузыря каскадом.
+ */
+export async function itemRun(levelId: number, seed = 7, moves = 16): Promise<unknown> {
+  const b = (await boot(levelId, seed)) as Record<string, unknown>;
+  if (b.fail) return b;
+  const problems: string[] = [];
+  const bubbleTex = BLOCKER_TEXTURES.bubble[0];
+  let textures = 0;
+  let deliveries = 0;
+  let poppedSprites = 0;
+  let cascadeMax = 0;
+  let descents = 0;
+  let played = 0;
+  for (let k = 1; k <= moves; k++) {
+    const sc = H.sc;
+    if (!sc || sc.run.status !== "playing") break;
+    const pair = hint(sc.run);
+    if (!pair) break;
+    played++;
+    const board = sc.run.board;
+    const cols = board.cols;
+    const idx = (r: number, c: number) => r * cols + c;
+    // Портрет предметов до хода: id фишки-предмета → где стоит и какой груз.
+    const before = new Map<number, { i: number; kind: string; delivery: boolean }>();
+    for (let i = 0; i < board.cells.length; i++) {
+      const cell = board.cells[i];
+      if (!cell?.item) continue;
+      const def = ITEMS[cell.item.kind];
+      before.set(cell.id, { i, kind: cell.item.kind, delivery: def.delivery });
+      const sprite = sc.tiles.get(cell.id);
+      if (!sprite || !sprite.active) problems.push(`ход ${k}: предмет ${cell.item.kind} без спрайта`);
+      else if (visName(sprite) !== def.texture) problems.push(`ход ${k}: ${cell.item.kind} рисуется как ${visName(sprite)}`);
+      else textures++;
+    }
+    const bubblesBefore: number[] = [];
+    sc.blockers.forEach((sprite, i) => {
+      if (board.cells[i]?.blocker?.kind !== "bubble") return;
+      bubblesBefore.push(i);
+      if (visName(sprite) !== bubbleTex) problems.push(`ход ${k}: пузырь ${Math.floor(i / cols)},${i % cols} рисуется как ${visName(sprite)}`);
+    });
+    const r = await play(`move ${k}`, pair[0], pair[1]);
+    const after = H.sc;
+    if (!after) break;
+    const events = after.run.events;
+    const gone = new Map<number, { r: number; c: number; kind: string }>();
+    for (const e of events) {
+      if (e.t === "delivery") {
+        deliveries++;
+        gone.set(e.id, { r: e.pos.r, c: e.pos.c, kind: e.kind });
+      } else if (e.t === "item" && e.destroyed) {
+        gone.set(e.id, { r: e.pos.r, c: e.pos.c, kind: e.kind });
+      }
+    }
+    for (const [id, was] of before) {
+      let now = -1;
+      after.run.board.cells.forEach((c, i) => {
+        if (now < 0 && c?.id === id) now = i;
+      });
+      const wasRow = Math.floor(was.i / cols);
+      const wasCol = was.i % cols;
+      if (now < 0) {
+        if (!gone.has(id)) problems.push(`ход ${k}: предмет ${was.kind}#${id} исчез без события`);
+        continue;
+      }
+      const row = Math.floor(now / cols);
+      const col = now % cols;
+      if (!was.delivery) {
+        if (now !== was.i) problems.push(`ход ${k}: статичный ${was.kind}#${id} уехал ${was.i}>${now}`);
+        continue;
+      }
+      if (col !== wasCol) problems.push(`ход ${k}: груз ${was.kind}#${id} сменил шахту ${wasCol}>${col}`);
+      if (row < wasRow) problems.push(`ход ${k}: груз ${was.kind}#${id} поехал вверх ${wasRow}>${row}`);
+      else if (row > wasRow) descents++;
+    }
+    let poppedNow = 0;
+    for (const e of events) {
+      if (e.t !== "blocker" || e.kind !== "bubble" || !e.destroyed) continue;
+      poppedNow++;
+      const sprite = after.blockers.get(idx(e.pos.r, e.pos.c));
+      if (sprite && sprite.active) problems.push(`ход ${k}: пузырь ${e.pos.r},${e.pos.c} лопнул, спрайт на месте`);
+      else poppedSprites++;
+    }
+    if (poppedNow > cascadeMax) cascadeMax = poppedNow;
+    // Дыра в спрайтах блокеров: движок снял блокер, сцена не дорисовала.
+    for (const i of bubblesBefore) {
+      const cell = after.run.board.cells[i];
+      const sprite = after.blockers.get(i);
+      if (!cell?.blocker && sprite && sprite.active) problems.push(`ход ${k}: у пузыря ${Math.floor(i / cols)},${i % cols} блокера нет, спрайт висит`);
+    }
+    if (r.recon) problems.push(`ход ${k}: сверка ${JSON.stringify((r.recon as { problems?: string[] }).problems?.slice(0, 3))}`);
+  }
+  return {
+    levelId,
+    seed,
+    played,
+    textures,
+    deliveries,
+    descents,
+    poppedSprites,
+    cascadeMax,
+    problemCount: problems.length,
+    problems: problems.slice(0, 10),
+  };
+}
+
+/**
+ * Статичность препятствий в живой сцене. Замер покадровый: твин мог унести
+ * спрайт блокера вместе с падающей фишкой и вернуть его на место финальной
+ * сверкой — по «состоянию после хода» такое выглядит нормально, а игрок видит,
+ * как лёд едет. Тряска от попадания (blockerFx, ±5px) в допуск входит, падение
+ * на клетку (≈52px) — нет.
+ */
+export async function overlayRun(levelId: number, seed = 7, moves = 14): Promise<unknown> {
+  const b = (await boot(levelId, seed)) as Record<string, unknown>;
+  if (b.fail) return b;
+  const problems: string[] = [];
+  let checked = 0;
+  let driftMax = 0;
+  let worst = "";
+  let underTile = 0;
+  let bareCells = 0;
+  const kinds: Record<string, number> = {};
+  for (let k = 1; k <= moves; k++) {
+    const sc = H.sc;
+    if (!sc || sc.run.status !== "playing") break;
+    const pair = hint(sc.run);
+    if (!pair) break;
+    const board = sc.run.board;
+    const cols = board.cols;
+    const center = (i: number): { x: number; y: number } => ({
+      x: sc.originX + ((i % cols) + 0.5) * sc.cell,
+      y: sc.originY + (Math.floor(i / cols) + 0.5) * sc.cell,
+    });
+    const before = new Map<number, string>();
+    for (let i = 0; i < board.cells.length; i++) {
+      const cell = board.cells[i];
+      if (!cell?.blocker) continue;
+      const kind = cell.blocker.kind;
+      checked++;
+      kinds[kind] = (kinds[kind] ?? 0) + 1;
+      if (cell.kind) underTile++;
+      else bareCells++;
+      const sprite = sc.blockers.get(i);
+      if (!sprite || !sprite.active) {
+        problems.push(`ход ${k}: ${kind} на ${Math.floor(i / cols)},${i % cols} без спрайта`);
+        continue;
+      }
+      before.set(i, kind);
+      const p = center(i);
+      const d = Math.abs(sprite.x - p.x) + Math.abs(sprite.y - p.y);
+      if (d > 2) problems.push(`ход ${k}: ${kind} на ${Math.floor(i / cols)},${i % cols} нарисован вне клетки (Δ${d.toFixed(1)}px)`);
+    }
+    const drift = new Map<number, number>();
+    H.onFrame = (): void => {
+      const s = H.sc;
+      if (!s) return;
+      before.forEach((_kind, i) => {
+        const sprite = s.blockers.get(i);
+        if (!sprite || !sprite.active) return;
+        const p = center(i);
+        const d = Math.abs(sprite.x - p.x) + Math.abs(sprite.y - p.y);
+        if (d > (drift.get(i) ?? 0)) drift.set(i, d);
+      });
+    };
+    const r = await play(`move ${k}`, pair[0], pair[1]);
+    H.onFrame = null;
+    const after = H.sc;
+    if (!after) break;
+    drift.forEach((d, i) => {
+      // ±5px — тряска от снятия слоя; падение на клетку даёт ≥ sc.cell.
+      if (d <= 8) return;
+      const pos = `${Math.floor(i / cols)},${i % cols}`;
+      problems.push(`ход ${k}: ${before.get(i)} на ${pos} сдвинулся в полёте на ${d.toFixed(1)}px`);
+      if (d > driftMax) {
+        driftMax = d;
+        worst = `ход ${k}: ${before.get(i)} на ${pos} уехал на ${d.toFixed(1)}px`;
+      }
+    });
+    // Спрайт обязан соответствовать полю: блокер снят — спрайта нет, блокер live — спрайта хватит.
+    after.blockers.forEach((sprite, i) => {
+      const cell = after.run.board.cells[i];
+      if (!sprite.active) return;
+      if (!cell?.blocker) problems.push(`ход ${k}: спрайт блокера висит на пустой клетке ${Math.floor(i / cols)},${i % cols}`);
+    });
+    if (r.recon) problems.push(`ход ${k}: сверка ${JSON.stringify((r.recon as { problems?: string[] }).problems?.slice(0, 3))}`);
+  }
+  return {
+    levelId,
+    seed,
+    checked,
+    kinds,
+    underTile,
+    bareCells,
+    driftMax: Number(driftMax.toFixed(1)),
+    worst,
+    problemCount: problems.length,
+    problems: problems.slice(0, 10),
+  };
+}
+
+/**
+ * Доставка в живой сцене: предмет толкаем вниз по его шахте (ход «сдвинуть груз»
+ * самостоятельный, совпадения не требует) и смотрим, что спрайт уехал за нижний
+ * край, цель двинулась, а фишки над шахтой не остались висеть.
+ */
+export async function descendRun(levelId: number, seed = 7): Promise<unknown> {
+  const b = (await boot(levelId, seed)) as Record<string, unknown>;
+  if (b.fail) return b;
+  const problems: string[] = [];
+  const sc0 = H.sc;
+  if (!sc0) return { fail: "no scene" };
+  const cols = sc0.run.board.cols;
+  let pushes = 0;
+  let deliveries = 0;
+  let moved = 0;
+  let guard = 0;
+  while (H.sc && H.sc.run.status === "playing" && guard++ < 80) {
+    const sc = H.sc;
+    const board = sc.run.board;
+    let target: { a: Pos; b: Pos; id: number; col: number } | null = null;
+    for (let c = 0; c < cols && !target; c++) {
+      for (let r = board.rows - 1; r >= 0; r--) {
+        const cell = board.cells[r * cols + c];
+        if (!cell?.item || !ITEMS[cell.item.kind].delivery) continue;
+        const below = board.cells[(r + 1) * cols + c];
+        if (r + 1 >= board.rows || !below || below.blocker || below.item) continue;
+        target = { a: { r, c }, b: { r: r + 1, c }, id: cell.id, col: c };
+        break;
+      }
+    }
+    const chosen = target ?? (() => {
+      const pair = hint(sc.run);
+      return pair ? { a: pair[0], b: pair[1], id: -1, col: -1 } : null;
+    })();
+    if (!chosen) break;
+    const beforeIdx = chosen.id >= 0 ? sc.run.board.cells.findIndex((x) => x?.id === chosen.id) : -1;
+    const beforeRow = beforeIdx >= 0 ? Math.floor(beforeIdx / cols) : -1;
+    const objBefore = objectiveProgress(sc.run).reduce((s, o) => s + o.done, 0);
+    const r = await play(chosen.id >= 0 ? `push c${chosen.col}` : "hint", chosen.a, chosen.b);
+    moved++;
+    const after = H.sc;
+    if (!after) break;
+    if (chosen.id >= 0) {
+      const nowIdx = after.run.board.cells.findIndex((x) => x?.id === chosen.id);
+      if (nowIdx < 0) pushes++;
+      else if (Math.floor(nowIdx / cols) > beforeRow) pushes++;
+      else problems.push(`ход ${moved}: толчок груза в шахте ${chosen.col} не сдвинул его (${beforeRow}>${Math.floor(nowIdx / cols)})`);
+    }
+    for (const e of after.run.events) {
+      if (e.t === "delivery") {
+        deliveries++;
+        const sprite = after.tiles.get(e.id);
+        if (sprite && sprite.active) problems.push(`ход ${moved}: груз ${e.kind} доставлен, спрайт #${e.id} ещё на поле`);
+      }
+    }
+    if (objectiveProgress(after.run).reduce((s, o) => s + o.done, 0) < objBefore) problems.push(`ход ${moved}: прогресс цели уменьшился`);
+    if (r.recon) problems.push(`ход ${moved}: сверка ${JSON.stringify((r.recon as { problems?: string[] }).problems?.slice(0, 3))}`);
+    if (deliveries >= 3) break;
+  }
+  const st = H.sc?.run.status ?? "unknown";
+  return {
+    levelId,
+    seed,
+    moves: moved,
+    pushes,
+    deliveries,
+    status: st,
+    progress: (H.sc ? objectiveProgress(H.sc.run) : []).map((o) => `${o.label} ${o.done}/${o.target}`),
+    problemCount: problems.length,
+    problems: problems.slice(0, 10),
+  };
+}
+
 export function stop(): string {
   if (H.g) H.g.destroy(true);
   H.g = null;
@@ -978,6 +1333,9 @@ const API: Record<string, Task> = {
   resumeTest: (a) => resumeTest(Number(a[0] ?? 5), Number(a[1] ?? 9), Number(a[2] ?? 3)),
   gravity: (a) => Promise.resolve(gravityReport(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 12))),
   trace: (a) => traceMoves(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 6)),
+  items: (a) => itemRun(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 16)),
+  overlays: (a) => overlayRun(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 14)),
+  descend: (a) => descendRun(Number(a[0]), Number(a[1] ?? 7)),
   reconcile: async () => reconcile(),
   geom: async () => geom(),
   stop: async () => stop(),

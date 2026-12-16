@@ -1,9 +1,9 @@
 import Phaser from "phaser";
 import { sfx } from "../audio/sfx";
-import { isSolid, isSwappable } from "../game/board";
+import { isDeliveryItem, isSolid, isSwappable } from "../game/board";
 import { createRun, hint, objectiveProgress, swap, useBooster } from "../game/engine";
-import { BLOCKER_TEXTURES, COMBO_TITLES, SPECIAL_TEXTURES, TILES } from "../game/constants";
-import type { BoosterKind, Cell, GameEvent, LevelDef, Pos, RunState, SpecialKind, TileKind } from "../game/types";
+import { BLOCKER_TEXTURES, COMBO_TITLES, ITEMS, SPECIAL_TEXTURES, TILES } from "../game/constants";
+import type { BoosterKind, Cell, GameEvent, ItemKind, LevelDef, Pos, RunState, SpecialKind, TileKind } from "../game/types";
 import type { ResumeSnapshot, RunInput } from "../game/resume";
 import { FTUE_KEY } from "../game/resume";
 import { attachGlow, banner, beamSweep, blast, boxZone, buildFxAnims, burstFor, charge, flash, FX, FX_SLOW, lineFlash, pop, ring, rocketHead, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
@@ -344,6 +344,8 @@ export class GameScene extends Phaser.Scene {
 
   private frameFor(cell: Cell): string | null {
     if (cell.special) return SPECIAL_TEXTURES[cell.special];
+    // Предмет стоит в клетке вместо фишки: у него своя картинка, а не кадр атласа.
+    if (cell.item) return ITEMS[cell.item.kind].texture;
     if (cell.kind) return TILES[cell.kind as TileKind]?.texture ?? null;
     return null;
   }
@@ -470,7 +472,7 @@ export class GameScene extends Phaser.Scene {
       sprite.setTexture(...this.tex(frame));
     }
     sprite.setDisplaySize(size, size);
-    this.syncGlow({ id: e.id, kind: e.kind, special: e.special, blocker: null, immutable: false, ingredient: false }, x, y);
+    this.syncGlow({ id: e.id, kind: e.kind, special: e.special, blocker: null, immutable: false, item: null }, x, y);
     return sprite;
   }
 
@@ -520,7 +522,7 @@ export class GameScene extends Phaser.Scene {
 
   private hasMarkAt(i: number): boolean {
     const cell = this.run.board.cells[i];
-    return !!cell?.ingredient || !!cell?.immutable;
+    return isDeliveryItem(cell) || !!cell?.immutable;
   }
 
   private syncBlocker(cell: Cell, pos: Pos, i: number): void {
@@ -539,20 +541,22 @@ export class GameScene extends Phaser.Scene {
 
   private syncMark(cell: Cell, pos: Pos, i: number): void {
     const existing = this.marks.get(i);
-    if (!cell.ingredient && !cell.immutable) {
+    const gold = isDeliveryItem(cell);
+    if (!gold && !cell.immutable) {
       existing?.destroy();
       this.marks.delete(i);
       return;
     }
     const { x, y } = this.center(pos);
+    const tint = gold ? 0xffe9a8 : 0x8f7bb5;
     if (!existing) {
-      const ringSprite = this.add.image(x, y, FX.ring).setDepth(8).setTint(cell.ingredient ? 0xffe9a8 : 0x8f7bb5);
+      const ringSprite = this.add.image(x, y, FX.ring).setDepth(8).setTint(tint);
       ringSprite.setDisplaySize(this.cell * 1.05, this.cell * 1.05);
       this.tweens.add({ targets: ringSprite, alpha: 0.35, duration: 700, yoyo: true, repeat: -1 });
       this.marks.set(i, ringSprite);
       return;
     }
-    existing.setPosition(x, y).setTint(cell.ingredient ? 0xffe9a8 : 0x8f7bb5);
+    existing.setPosition(x, y).setTint(tint);
   }
 
   private syncGlow(cell: Cell, x: number, y: number): void {
@@ -832,6 +836,7 @@ export class GameScene extends Phaser.Scene {
       const [p, q] = this.ftuePair;
       const same = (p.r === a.r && p.c === a.c && q.r === b.r && q.c === b.c) || (q.r === a.r && q.c === a.c && p.r === b.r && p.c === b.c);
       if (!same) {
+        this.syncBoard(false);
         this.armIdle();
         return;
       }
@@ -983,7 +988,7 @@ export class GameScene extends Phaser.Scene {
       const e = events[i];
       const tempo = Math.max(0.55, 1 - this.run.cascade * 0.07);
       this.tempo = tempo;
-      if (e.t === "clear" || e.t === "blocker") {
+      if (e.t === "clear" || e.t === "blocker" || e.t === "item") {
         // Движок снимает фишки по одной, а читаться виток должен фитилём:
         // совпадение за совпаданием, клетки внутри совпадения — сверху вниз и
         // слева направо, с шагом в пару кадров. Одновременный залп не давал
@@ -1011,6 +1016,15 @@ export class GameScene extends Phaser.Scene {
             cols.add(g.pos.c);
             groups.push({
               entries: [{ pos: g.pos, fire: (ms: number) => this.blockerFx(g, ms) }],
+              delta: 0,
+              cascade: 0,
+              color: 0xffe9a8,
+            });
+          } else if (g.t === "item") {
+            // Статичный предмет бьётся как блокер: слой — тряска, сбор — вспышка.
+            cols.add(g.pos.c);
+            groups.push({
+              entries: [{ pos: g.pos, fire: (ms: number) => this.itemFx(g, ms) }],
               delta: 0,
               cascade: 0,
               color: 0xffe9a8,
@@ -1162,7 +1176,14 @@ export class GameScene extends Phaser.Scene {
         case "spawn": {
           const burn = this.waitBurnt(e.to.c);
           if (burn > 0) await this.delay(burn);
-          this.spawnSprite(e.to, e.id, e.kind);
+          this.spawnSprite(e.to, e.id, e.kind, e.item);
+          break;
+        }
+        case "delivery": {
+          // Предмет ушёл за нижний край: доезжает до кромки поля и гаснет, а не
+          // схлопывается на клетке — иначе «вынес» читается как «разбился».
+          this.deliveryFx(e);
+          await this.beat(180 * FX_SLOW);
           break;
         }
         case "score":
@@ -1411,8 +1432,8 @@ export class GameScene extends Phaser.Scene {
    * «проявлялся» только финальной сверкой — та самая подмена фишек на хвосте
    * каскада.
    */
-  private spawnSprite(to: Pos, id: number, kind: TileKind): void {
-    const frame = TILES[kind]?.texture ?? null;
+  private spawnSprite(to: Pos, id: number, kind: TileKind | null, item?: ItemKind): void {
+    const frame = item ? ITEMS[item].texture : kind ? TILES[kind]?.texture ?? null : null;
     if (!frame) return;
     const scale = TILE_SCALE;
     // id уже может стоять на поле (пополнение ингредиента помечает существующую
@@ -1601,6 +1622,63 @@ export class GameScene extends Phaser.Scene {
     };
     if (fx > 0) this.time.delayedCall(fx, burst);
     else burst();
+  }
+
+  /**
+   * Статичный предмет под ударом: слой — тряска, сбор — вспышка как у разбитого
+   * блокера. Спрайт предмета лежит в `tiles` по id клетки, поэтому собранную
+   * клетку отдаём общей чистке карт, иначе id останется висеть в картировании.
+   */
+  private itemFx(e: Extract<GameEvent, { t: "item" }>, fx = 0): void {
+    const [x, y] = this.xy(e.pos);
+    const sprite = this.tiles.get(e.id);
+    const burst = (): void => {
+      if (!sprite) {
+        pop(this, x, y, 0xffe9a8, this.cell);
+        return;
+      }
+      if (e.destroyed) {
+        this.tiles.delete(e.id);
+        this.at.delete(this.keyOf(e.pos));
+        this.tweens.add({
+          targets: sprite,
+          scale: sprite.scale * 1.35,
+          alpha: 0,
+          duration: 210,
+          onComplete: () => sprite.destroy(),
+        });
+        sparks(this, x, y, 0xffe9a8, 8, this.cell * 0.8);
+      } else {
+        this.tweens.add({ targets: sprite, x: x + 5, duration: 55, yoyo: true, repeat: 2 });
+        sparkle(this, x, y, this.cell * 0.6, 0xffd27a);
+      }
+    };
+    if (fx > 0) this.time.delayedCall(fx, burst);
+    else burst();
+  }
+
+  /**
+   * Донесённый предмет уходит ЗА нижний край: долетает до кромки поля и там гаснет.
+   * На клетке он уже пуст (движок снял), поэтому спрайт снимаем с карт руками —
+   * финальная сверка иначе убрала бы его раньше, чем он успел вывалиться.
+   */
+  private deliveryFx(e: Extract<GameEvent, { t: "delivery" }>): void {
+    const [x, y] = this.xy(e.pos);
+    const sprite = this.tiles.get(e.id);
+    this.tiles.delete(e.id);
+    this.at.delete(this.keyOf(e.pos));
+    ring(this, x, y, 0x46d6a8, this.cell * 0.9, 320);
+    scorePopup(this, x, y, "вынесен", 0x46d6a8);
+    if (!sprite) return;
+    const out = this.originY + this.run.board.rows * this.cell + this.cell;
+    this.tweens.add({
+      targets: sprite,
+      y: out,
+      alpha: 0.15,
+      duration: 260,
+      ease: "Quad.easeIn",
+      onComplete: () => sprite.destroy(),
+    });
   }
 
   private boosterFx(kind: BoosterKind, pos: Pos): void {

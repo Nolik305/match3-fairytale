@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { ITEMS } from "../game/constants";
 import boardJson from "../../public/assets/atlas/board.json";
 import iconsJson from "../../public/assets/atlas/icons.json";
 
@@ -125,6 +126,8 @@ export function TileSprite({ kind, px = 44, className = "" }: { kind: string; px
 
 /** Иконка цели: у блокеров и фишек свой атлас, у монеты — иконки интерфейса. */
 export function ObjectiveIcon({ texture, px = 34 }: { texture: string; px?: number }) {
+  const item = Object.values(ITEMS).find((i) => i.texture === texture);
+  if (item) return <img src={item.image} alt={item.label} width={px} height={px} className="inline-block shrink-0" draggable={false} />;
   if (texture.startsWith("ic_")) return <Icon kind={texture.replace(/^ic_/, "")} px={px} />;
   return <TileSprite kind={texture} px={px} />;
 }

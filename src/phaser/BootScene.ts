@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { ITEMS } from "../game/constants";
 import { buildFxTextures, cachedCanvas, prewarmFxTextures } from "./fx";
 
 /**
@@ -107,6 +108,11 @@ export class BootScene extends Phaser.Scene {
     const base = `${import.meta.env.BASE_URL}assets/atlas/`;
     this.load.atlas("board", `${base}board.png`, `${base}board.json`);
     this.load.atlas("icons", `${base}icons.png`, `${base}icons.json`);
+    // load.svg для data-URL не годится: Phaser гонит адрес через atob и падает на
+    // процентной кодировке, заклинивая загрузчик — игра остаётся без поля.
+    // Картинки предметов и так целиком лежат в URL, обычный image-загрузчик берёт их
+    // элементом <img> и ничего не декодирует вручную.
+    for (const item of Object.values(ITEMS)) this.load.image(item.texture, item.image);
     this.load.on("loaderror", () => {
       // Пустой атлас не должен вешать игру: поле дорисуется цветовыми плашками.
     });

@@ -53,7 +53,7 @@ export function GameCanvas({
     const sizeOf = (el: HTMLElement) => {
       const b = el.getBoundingClientRect();
       const k = density();
-      return { k, w: Math.round(Math.max(280, b.width) * k), h: Math.round(Math.max(360, b.height) * k) };
+      return { k, w: Math.max(1, Math.round(b.width * k)), h: Math.max(1, Math.round(b.height * k)) };
     };
     const first = sizeOf(parent);
     const game = new Phaser.Game({

@@ -1,4 +1,4 @@
-import type { BoosterKind, Pos, SpecialKind } from "./types";
+import { BOARD_COLS, BOARD_ROWS, type BoosterKind, type Pos, type SpecialKind } from "./types";
 
 /** Одно действие игрока: теми же вызовами движок воспроизводит забег точь-в-точь. */
 export type RunInput =
@@ -22,12 +22,14 @@ const TTL_MS = 24 * 60 * 60 * 1000;
 
 interface StoredRun extends ResumeSnapshot {
   levelId: number;
+  rows: number;
+  cols: number;
   at: number;
 }
 
 export function saveRun(levelId: number, snap: ResumeSnapshot): void {
   try {
-    localStorage.setItem(RUN_KEY, JSON.stringify({ ...snap, levelId, at: Date.now() } satisfies StoredRun));
+    localStorage.setItem(RUN_KEY, JSON.stringify({ ...snap, levelId, rows: BOARD_ROWS, cols: BOARD_COLS, at: Date.now() } satisfies StoredRun));
   } catch {
     /* приватный режим WebView: забег просто не сохранится */
   }
@@ -38,6 +40,7 @@ export function loadRun(levelId: number): ResumeSnapshot | null {
     const raw = localStorage.getItem(RUN_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as StoredRun;
+    if (s.rows !== BOARD_ROWS || s.cols !== BOARD_COLS) return null;
     if (s.levelId !== levelId || Date.now() - s.at > TTL_MS || !Array.isArray(s.inputs) || !s.inputs.length) return null;
     if (typeof s.seed !== "number") return null;
     return { seed: s.seed, pre: s.pre, inputs: s.inputs, rescue: s.rescue };
