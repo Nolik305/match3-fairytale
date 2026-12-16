@@ -1,5 +1,6 @@
 import type { BoosterKind, SpecialKind } from "../game/types";
 import { nextLevelId, progressionIndex } from "../game/levels";
+import { BOOSTER_PRICE, ENERGY_REFILL_GEMS } from "./economy";
 import { applyRunStats, dailyQuests, QUEST_CHEST, type QuestState, type RunStats } from "./quests";
 import { TEAM_STEPS, teamTotal, teamWeekId } from "./team";
 
@@ -11,6 +12,8 @@ export const ENERGY_MS = 600_000;
 export const DAY_MS = 86_400_000;
 /** Сезон пропуска: три недели, после — обнуление колонок и покупкой заново. */
 export const SEASON_DAYS = 21;
+/** Предел списков просмотренного: сюжетных сцен и промо меньше, запас — на десять раз. */
+const SEEN_CAP = 200;
 /** Цикл календаря входов: неделя, как и марафон, чтобы ритмы совпадали. */
 export const CHECKIN_DAYS = 7;
 /** Ивент-уровни стартуют с этого id: по нему сейв отличает их от кампании. */
@@ -288,8 +291,25 @@ export function msToNextEnergy(state: MetaState, now = Date.now()): number {
   return Math.max(0, state.energyAt + ENERGY_MS - now);
 }
 
+/**
+ * Звёзды карты — только кампейн: ивент-уровни живут отдельной нумерацией (9000+),
+ * и их звёзды не должны открывать сундуки на карте.
+ */
 export function totalStars(state: MetaState): number {
-  return Object.values(state.stars).reduce((a, b) => a + b, 0);
+  return Object.entries(state.stars).reduce((sum, [id, n]) => (progressionIndex(Number(id)) >= 0 ? sum + (n ?? 0) : sum), 0);
+}
+
+/**
+ * Выдача бустера с потолком запаса. Награды (стрик, задания, колесо, пропуск)
+ * раньше набивали склад выше предела магазина — призма из серии побед шла вместо
+ * покупки, и потолок из прайса терял смысл.
+ */
+export function withBooster(boosts: Record<string, number>, kind: string | undefined, count: number): Record<string, number> {
+  if (!kind) return boosts;
+  const add = Math.max(0, Math.floor(Number(count)));
+  if (!add) return boosts;
+  const max = BOOSTER_PRICE[kind as BoosterKind]?.max ?? 9;
+  return { ...boosts, [kind]: Math.min(max, (boosts[kind] ?? 0) + add) };
 }
 
 export function loadMeta(now = Date.now()): MetaState {
@@ -355,7 +375,9 @@ export type MetaAction =
   /** Чертог за короны: цена и срок известны только редьюсеру. */
   | { t: "buyVip" }
   | { t: "tick" }
-  | { t: "reset" };
+  | { t: "reset" }
+  /** Серверный сейв вместо локального: так прогресс переезжает между устройствами. */
+  | { t: "adopt"; state: MetaState };
 
 export function reduce(state: MetaState, action: MetaAction, now = Date.now()): MetaState {
   const next = { ...state, updatedAt: now };
@@ -371,8 +393,12 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       const isEvent = levelId >= EVENT_LEVEL_MIN;
       // Повтор ивент-уровня в тот же день: звёзды и счёт пишутся, награды — нет.
       const repeat = isEvent && state.eventLevelDay === dayIndex(now);
-      const best = Math.max(next.stars[levelId] ?? 0, stars);
-      next.stars = { ...next.stars, [levelId]: best };
+      // Звёзды карты — только у кампейна: ивент-уровни идут отдельной нумерацией
+      // (9000+), и их звёзды открывали бы сундуки на карте.
+      if (!isEvent) {
+        const best = Math.max(next.stars[levelId] ?? 0, stars);
+        next.stars = { ...next.stars, [levelId]: best };
+      }
       if (!repeat) {
         next.coins += action.coins;
         next.gems += action.gems;
@@ -399,7 +425,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
         next.coins += award.coins;
         next.gems += award.gems;
         next.crowns += award.crowns;
-        if (award.booster) next.boosts = { ...next.boosts, [award.booster]: (next.boosts[award.booster] ?? 0) + 1 };
+        next.boosts = withBooster(next.boosts, award.booster, 1);
       } else {
         next.streakAward = null;
       }
@@ -450,7 +476,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.coins += action.offer.coins ?? 0;
       next.gems += action.offer.gems ?? 0;
       for (const [kind, count] of Object.entries(action.offer.boosters ?? {})) {
-        next.boosts = { ...next.boosts, [kind]: (next.boosts[kind] ?? 0) + (count ?? 0) };
+        next.boosts = withBooster(next.boosts, kind, count ?? 0);
       }
       if (action.offer.premium) next.passPremium = true;
       next.purchases = { ...next.purchases, [action.id]: (next.purchases[action.id] ?? 0) + 1 };
@@ -479,7 +505,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.coins += q.coins;
       next.gems += q.gems;
       next.passXp += q.xp;
-      if (q.booster) next.boosts = { ...next.boosts, [q.booster]: (next.boosts[q.booster] ?? 0) + 1 };
+      next.boosts = withBooster(next.boosts, q.booster, 1);
       return next;
     }
     case "claimQuestChest": {
@@ -508,8 +534,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.coins += action.coins;
       next.gems += action.gems;
       next.passXp += 40;
-      if (action.booster)
-        next.boosts = { ...next.boosts, [action.booster]: (next.boosts[action.booster] ?? 0) + action.count };
+      next.boosts = withBooster(next.boosts, action.booster, action.count);
       // Жалованье Чертога: редьюсер сам смотрит на срок подписки, день и факт входа.
       if (isVip(next, now)) {
         next.coins += VIP_STIPEND.coins;
@@ -522,7 +547,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.passClaimed = [...next.passClaimed, action.tier];
       next.coins += action.coins;
       next.gems += action.gems;
-      if (action.booster) next.boosts = { ...next.boosts, [action.booster]: (next.boosts[action.booster] ?? 0) + 1 };
+      next.boosts = withBooster(next.boosts, action.booster, 1);
       return next;
     }
     case "claimEvent": {
@@ -531,7 +556,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.eventClaimed = [...next.eventClaimed, action.step];
       next.coins += action.coins;
       next.gems += action.gems;
-      if (action.booster) next.boosts = { ...next.boosts, [action.booster]: (next.boosts[action.booster] ?? 0) + 1 };
+      next.boosts = withBooster(next.boosts, action.booster, 1);
       return next;
     }
     case "claimTeam": {
@@ -543,7 +568,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       next.teamClaimed = [...next.teamClaimed, action.step];
       next.coins += step.coins;
       next.gems += step.gems;
-      if (step.booster) next.boosts = { ...next.boosts, [step.booster]: (next.boosts[step.booster] ?? 0) + 1 };
+      next.boosts = withBooster(next.boosts, step.booster, 1);
       return next;
     }
     case "spinWheel": {
@@ -559,8 +584,7 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       }
       next.coins += action.prize.coins ?? 0;
       next.gems += action.prize.gems ?? 0;
-      if (action.prize.booster)
-        next.boosts = { ...next.boosts, [action.prize.booster]: (next.boosts[action.prize.booster] ?? 0) + 1 };
+      next.boosts = withBooster(next.boosts, action.prize.booster, 1);
       if (action.prize.energy) {
         next.energy = energyCap(next, now);
         next.energyAt = now;
@@ -572,13 +596,22 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
     case "share":
       return { ...next, gems: next.gems + 1, coins: next.coins + action.coins };
     case "seenPromo":
-      return next.promoSeen.includes(action.id) ? state : { ...next, promoSeen: [...next.promoSeen, action.id] };
-    case "seenStory":
-      return next.storySeen.includes(action.id) ? state : { ...next, storySeen: [...next.storySeen, action.id] };
+    case "seenStory": {
+      // Метки просмотра копятся в сейве без предела: чужой id на каждый запрос
+      // раздувал бы и сейв игрока, и строку в базе. Старые метки выпадают.
+      const key = action.t === "seenPromo" ? "promoSeen" : "storySeen";
+      const list = next[key];
+      if (list.includes(action.id)) return state;
+      return { ...next, [key]: [...list, String(action.id).slice(0, 64)].slice(-SEEN_CAP) };
+    }
     case "settings":
       return { ...next, ...action.patch };
-    case "topUpEnergy":
-      return { ...next, energy: energyCap(next, now), energyAt: now };
+    case "topUpEnergy": {
+      // Дозаправка платная: кнопка подписана «5 ◆», а редьюсер не верит, что UI
+      // уже списал — иначе энергия была бы бесплатной.
+      if (next.gems < ENERGY_REFILL_GEMS) return state;
+      return { ...next, gems: next.gems - ENERGY_REFILL_GEMS, energy: energyCap(next, now), energyAt: now };
+    }
     case "adEnergy": {
       const cap = energyCap(next, now);
       next.energy = Math.min(cap, next.energy + 2);
@@ -615,5 +648,9 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
     }
     case "reset":
       return defaultMeta(now);
+    case "adopt":
+      // Приходит состояние с сервера: оно проходит через тот же normalize,
+      // чтобы битая копия не уехала в интерфейс.
+      return normalize(action.state, now);
   }
 }

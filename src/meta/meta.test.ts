@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getLevel } from "../game/levels";
 import { dailyOffers, eventSteps, passTiers, tierForXp } from "./events";
 import { canBuy, chestReady, chests, winReward } from "./economy";
 import { applyRunStats, dailyQuests, emptyRunStats, QUEST_CHEST } from "./quests";
@@ -103,6 +104,24 @@ describe("сейв", () => {
     expect(state.stars[5]).toBe(3);
     expect(state.wins).toBe(2);
   });
+
+  it.each([[47, 9, 2], [54, 17, 3], [61, 25, 4], [68, 33, 5], [75, 75, 5]])(
+    "после финала %i фронтир указывает на %i",
+    (last, first, chapter) => {
+      const state = { ...defaultMeta(T0), level: last };
+      const failed = reduce(state, { t: "fail", levelId: last, energy: true }, T0);
+      expect(failed.level).toBe(last);
+
+      const won = reduce(state, {
+        t: "win",
+        result: { levelId: last, stars: 3, score: 9000, cascade: 2 },
+        ...winReward(last, 3),
+        eventId: "marathon:test",
+      }, T0);
+      expect(won.level).toBe(first);
+      expect(getLevel(won.level)?.chapter).toBe(chapter);
+    },
+  );
 
   it("бустер заканчивается ровно после последнего использования", () => {
     const state = { ...defaultMeta(T0), boosts: { ...defaultMeta(T0).boosts, hammer: 1 } };

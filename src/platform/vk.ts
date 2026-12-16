@@ -24,6 +24,18 @@ function hasLaunchParams(): boolean {
   return /vk_app_id=/.test(q) && /(?:^|[&#])sign=/.test(q);
 }
 
+/**
+ * Подписанные параметры запуска как есть — без разбора. Их отправляем на свой
+ * сервис сейвов, а там проверяют подпись защитным ключом приложения: разбор на
+ * клиенте ничего не стоит подделке, поэтому доверенным он быть не может.
+ */
+export function launchSearch(): string {
+  const search = window.location.search;
+  if (/vk_app_id=/.test(search)) return search;
+  const hash = window.location.hash.replace(/^[#?]/, "");
+  return /vk_app_id=/.test(hash) ? hash : "";
+}
+
 export async function initVK(): Promise<boolean> {
   inVK = hasLaunchParams();
   try {

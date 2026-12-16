@@ -6,5 +6,9 @@ dist
 .DS_Store
 build.zip
 
+# сервис сейвов: секреты и база не должны уезжать в репозиторий
+server/.env
+server/data/
+
 # сырой вывод генератора картинок, источники лежат в raw_atlases/
 vibe_images/

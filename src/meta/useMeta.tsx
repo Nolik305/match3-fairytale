@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { DAY_MS, defaultMeta, loadMeta, msToNextEnergy, reduce, saveMeta, type MetaAction, type MetaState } from "./save";
+import { enqueue, flushNow, resetServer, start as startSync, status as syncStatus, subscribe, type SyncStatus } from "./sync";
 
 interface MetaApi {
   state: MetaState;
@@ -7,6 +8,8 @@ interface MetaApi {
   /** До следующей единицы энергии в миллисекундах (0 — шкала полна). */
   nextEnergyIn: number;
   reset: () => void;
+  /** Состояние сервиса сейвов: вход, очередь, ревизия. */
+  sync: SyncStatus;
 }
 
 const Ctx = createContext<MetaApi | null>(null);
@@ -22,7 +25,11 @@ function metaReducer(state: MetaState, action: MetaAction): MetaState {
 
 export function MetaProvider({ children }: { children: ReactNode }) {
   const [state, raw] = useReducer(metaReducer, Date.now(), init);
+  const [sync, setSync] = useState<SyncStatus>(syncStatus);
   const timer = useRef<number | undefined>(undefined);
+  /** Свежий сейв под рукой: сервис спрашивает его один раз, при переносе. */
+  const live = useRef(state);
+  live.current = state;
 
   // Сейв пишем debounce'ом: на всплеске действий лишние JSON.stringify не нужны.
   useEffect(() => {
@@ -30,6 +37,14 @@ export function MetaProvider({ children }: { children: ReactNode }) {
     timer.current = window.setTimeout(() => saveMeta(state), 250);
     return () => window.clearTimeout(timer.current);
   }, [state]);
+
+  // Вход в сервис сейвов один раз при старте. Подписку ставим до входа: первая
+  // смена фазы случается сразу, ещё до первого ожидания, и её нельзя пропустить.
+  useEffect(() => {
+    const off = subscribe(setSync);
+    void startSync({ adopt: (next) => raw({ t: "adopt", state: next }), local: () => live.current });
+    return off;
+  }, []);
 
   // Энергия копится по часам, пока вкладка открыта: будимся ровно в момент прибавки.
   const nextEnergyIn = msToNextEnergy(state);
@@ -47,8 +62,12 @@ export function MetaProvider({ children }: { children: ReactNode }) {
   }, [state.questDay]);
 
   // Ушёл в фон — записываем сейв сразу, вкладку могли закрыть без разгрузки.
+  // Очередь действий уходит следом: fetch с keepalive доживает запрос.
   useEffect(() => {
-    const flush = () => saveMeta(state);
+    const flush = () => {
+      saveMeta(state);
+      flushNow();
+    };
     document.addEventListener("visibilitychange", flush);
     window.addEventListener("pagehide", flush);
     return () => {
@@ -57,10 +76,23 @@ export function MetaProvider({ children }: { children: ReactNode }) {
     };
   }, [state]);
 
-  const dispatch = useCallback((action: MetaAction) => raw(action), []);
-  const reset = useCallback(() => raw({ t: "reset" }), []);
+  const dispatch = useCallback((action: MetaAction) => {
+    // Тик — служебный: энергию сервер пересчитает по своим часам. Adopt пришёл
+    // с сервера, отправлять его обратно смысла нет.
+    if (action.t !== "tick" && action.t !== "adopt") enqueue(action);
+    raw(action);
+  }, []);
+  const reset = useCallback(() => {
+    raw({ t: "reset" });
+    // Стирать надо и серверную копию: истина хранится там, иначе следующий вход
+    // вернёт старый прогресс.
+    void resetServer();
+  }, []);
 
-  const api = useMemo<MetaApi>(() => ({ state, dispatch, nextEnergyIn, reset }), [state, dispatch, reset, nextEnergyIn]);
+  const api = useMemo<MetaApi>(
+    () => ({ state, dispatch, nextEnergyIn, reset, sync }),
+    [state, dispatch, reset, nextEnergyIn, sync],
+  );
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }
 

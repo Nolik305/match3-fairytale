@@ -33,7 +33,10 @@ export function winReward(levelId: number, stars: number): { coins: number; gems
 
 /** Утешительный куш за поражение: без него слитый уровень ощущается наказанием. */
 export function failReward(levelId: number): { coins: number } {
-  return { coins: 20 + levelId * 2 };
+  // Ивент-уровни идут отдельной нумерацией (9000+): по их id куш вырос бы до
+  // тысячник, поэтому считаем по длине кампании — как в winReward.
+  const id = Math.min(levelId, LEVELS.length);
+  return { coins: 20 + id * 2 };
 }
 
 /** Подарки на карте за суммарные звёзды — веха каждые 15 звёзд, до упора. */
