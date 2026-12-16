@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMeta } from "../meta/useMeta";
-import { energyCap, isVip, msToNextEnergy } from "../meta/save";
+import { ENERGY_MS, energyCap, isVip, msToNextEnergy } from "../meta/save";
 import { Icon } from "./Sprite";
 
 function mmss(ms: number): string {
@@ -10,14 +10,55 @@ function mmss(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-function Chip({ kind, value, onClick, hint }: { kind: string; value: string; onClick?: () => void; hint?: string }) {
+/**
+ * Капсула валюты: гнездо с иконкой, число, при необходимости шкала и подпись.
+ * Тоном (hud-coin / hud-gem / …) задаётся оправа — валюта читается по цвету
+ * оправы быстрее, чем по подписи.
+ */
+function Chip({
+  tone,
+  kind,
+  label,
+  value,
+  sub,
+  fill,
+  onClick,
+}: {
+  tone: string;
+  kind: string;
+  label: string;
+  value: string;
+  sub?: string;
+  /** Заполнение шкалы 0…100; без шкалы — null. */
+  fill?: number | null;
+  onClick?: () => void;
+}) {
   return (
-    <button className="chip shrink-0 whitespace-nowrap" onClick={onClick} disabled={!onClick} title={hint}>
-      <span className="chip-icon grid h-[22px] w-[22px] place-items-center">
-        <Icon kind={kind} px={22} />
+    <button
+      type="button"
+      className={`hud-chip ${tone}`}
+      onClick={onClick}
+      disabled={!onClick}
+      title={sub ? `${label}: ${value} · ${sub}` : `${label}: ${value}`}
+      aria-label={sub ? `${label}: ${value}, ${sub}` : `${label}: ${value}`}
+    >
+      <span className="hud-medal" aria-hidden="true">
+        <Icon kind={kind} px={19} />
       </span>
-      <span>{value}</span>
-      {onClick && <span className="on-gold ml-0.5 grid h-5 w-5 place-items-center rounded-full text-[13px]">+</span>}
+      <span className="hud-stack">
+        <span className="hud-value">{value}</span>
+        {sub && <span className="hud-timer">{sub}</span>}
+        {fill !== null && fill !== undefined && (
+          <span className="hud-meter" aria-hidden="true">
+            <i style={{ width: `${Math.round(fill * 100)}%` }} />
+          </span>
+        )}
+      </span>
+      {onClick && (
+        <span className="hud-plus" aria-hidden="true">
+          +
+        </span>
+      )}
     </button>
   );
 }
@@ -37,16 +78,20 @@ export function TopBar({ onAddCoins, onAddEnergy, className = "" }: { onAddCoins
   }, [state.energy, cap]);
 
   const left = msToNextEnergy(state);
+  const full = state.energy >= cap;
   return (
-    <div className={`flex items-center gap-2 ${className}`}>
-      <Chip kind="coin" value={state.coins.toLocaleString("ru-RU")} onClick={onAddCoins} hint="Монеты" />
-      <Chip kind="gem" value={String(state.gems)} onClick={onAddCoins} hint="Кристаллы" />
-      {(state.crowns > 0 || isVip(state)) && <Chip kind="crown" value={String(state.crowns)} hint="Короны — валюта Чертога" />}
+    <div className={`hud-bar ${className}`}>
+      <Chip tone="hud-coin" kind="coin" label="Монеты" value={state.coins.toLocaleString("ru-RU")} onClick={onAddCoins} />
+      <Chip tone="hud-gem" kind="gem" label="Кристаллы" value={String(state.gems)} onClick={onAddCoins} />
+      {(state.crowns > 0 || isVip(state)) && <Chip tone="hud-crown" kind="crown" label="Короны — валюта Чертога" value={String(state.crowns)} />}
       <Chip
+        tone="hud-energy"
         kind="energy"
-        value={state.energy >= cap ? `${cap}` : `${state.energy} · ${mmss(left)}`}
+        label="Энергия"
+        value={String(state.energy)}
+        sub={full ? `макс ${cap}` : mmss(left)}
+        fill={full ? 1 : 1 - left / ENERGY_MS}
         onClick={onAddEnergy}
-        hint="Энергия"
       />
     </div>
   );

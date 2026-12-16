@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { setSound } from "./audio/sfx";
 import type { LevelDef } from "./game/types";
 import { MetaProvider, useMeta } from "./meta/useMeta";
@@ -11,6 +11,11 @@ const GameScreen = lazy(() => import("./ui/GameScreen").then((m) => ({ default: 
 function Shell() {
   const { state } = useMeta();
   const [level, setLevel] = useState<LevelDef | null>(null);
+  // Во время игры frontier уже меняется, но камера помнит последнюю показанную карту.
+  const lastMapLevel = useRef(state.level);
+  useEffect(() => {
+    if (!level) lastMapLevel.current = state.level;
+  }, [level, state.level]);
 
   useEffect(() => {
     setSound(state.sound);
@@ -31,7 +36,7 @@ function Shell() {
       <GameScreen key={level.id} level={level} onExit={() => setLevel(null)} />
     </Suspense>
   ) : (
-    <LevelMap onPlay={setLevel} />
+    <LevelMap onPlay={setLevel} fromLevelId={lastMapLevel.current} />
   );
 }
 

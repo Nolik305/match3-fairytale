@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getLevel } from "../game/levels";
+import { getLevel, nextLevelId, progressionIndex } from "../game/levels";
 import { createRun, objectiveProgress } from "../game/engine";
 import { clearRun, FTUE_KEY, loadRun, saveRun, type ResumeSnapshot } from "../game/resume";
 import type { LevelDef, SpecialKind } from "../game/types";
@@ -15,7 +15,7 @@ import { BoosterBar, type RunBooster } from "./BoosterBar";
 import { LoseSheet, WinSheet } from "./ResultSheet";
 import { StartSheet } from "./StartSheet";
 import { ObjectiveIcon, Icon } from "./Sprite";
-import { TopBar } from "./TopBar";
+import { Sheet } from "./Sheet";
 
 const CONTINUE_COST = 220;
 
@@ -40,9 +40,8 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   // Недоигранный забег с прошлого входа: стартовый лист предложит продолжить.
   const [saved, setSaved] = useState<ResumeSnapshot | null>(() => loadRun(initial.id));
   const [canvasResume, setCanvasResume] = useState<ResumeSnapshot | null>(null);
-  // Обучение только на первом уровне и ровно до первого свершённого свопа;
-  // при возобновлении прерванного забега подсказка-запрет уже не нужна.
-  const [ftue] = useState(() => initial.id === 1 && !ftueDone());
+  // Признак обучения фиксируется на попытку: обновление HUD не должно пересоздавать Phaser.
+  const [ftue, setFtue] = useState(false);
   // Защита активна в текущем забеге: жетон одноразовый, а бонус живёт до конца попытки.
   const [rescueOn, setRescueOn] = useState(false);
   const board = useRef<BoardHandle | null>(null);
@@ -111,6 +110,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
       else dispatch({ t: "spendEnergy", levelId: next.id });
     }
     setRescueOn(rescue);
+    setFtue(next.id === 1 && !resume && !ftueDone());
     clearRun();
     setSaved(null);
     setCanvasResume(resume);
@@ -148,68 +148,68 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
     arm(kind);
   };
 
-  const next = getLevel(level.id + 1);
+  const nextId = nextLevelId(level.id);
+  const next = nextId === null ? undefined : getLevel(nextId);
+  const changesChapter = next !== undefined && next.chapter !== level.chapter;
   const reward = result ? winReward(level.id, result.stars) : null;
   // Листы показываются после редьюсера: к этому моменту fail/win уже посчитали серию.
   const rescued = state.rescueLevel === level.id;
   const toRescue = Math.max(0, RESCUE_AT - (state.failLevel === level.id ? state.failStreak : 0));
 
   return (
-    <div className="flex h-dvh flex-col">
-      {/* flex-wrap: в 390px три чипа с заголовком в одну строку не помещаются и
-          уезжают за край — валюты переносятся на вторую строку */}
-      <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 pt-safe">
-        <button className="btn btn-ghost px-3 py-2" onClick={() => (phase === "play" ? setAskExit(true) : onExit())} aria-label="Назад">
+    <div className="game-screen mx-auto flex h-dvh w-full max-w-[560px] flex-col overflow-hidden">
+      <header className="game-header">
+        <button className="btn btn-ghost game-back" onClick={() => (phase === "play" ? setAskExit(true) : onExit())} aria-label="Назад на карту">
           ←
         </button>
-        <div className="min-w-fit flex-1 text-center">
-          <div className="text-[13px] font-black uppercase tracking-wide opacity-70">
-            {isEvent ? "Ивент-день" : `Уровень ${level.id}`}
+        <div className="min-w-0 flex-1 text-center">
+          <div className="text-[10px] font-black uppercase tracking-wide opacity-70">
+            {isEvent ? "Терем дня" : `Уровень ${progressionIndex(level.id) + 1}`}
           </div>
-          <div className="title-3d text-[17px] leading-tight">{level.name}</div>
+          <div className="title-3d game-level-name" title={level.name}>{level.name}</div>
         </div>
-        <TopBar className="ml-auto" />
+        <span className="game-header-slot" aria-hidden="true" />
       </header>
 
-      <div className="mx-3 mt-2 flex items-stretch gap-2">
-        <div className="card flex min-w-[86px] flex-col items-center justify-center px-2 py-1">
+      <div className="game-hud">
+        <div className="hud-plate game-moves" aria-label={`Осталось ходов: ${hud?.movesLeft ?? playLevel.moves}`}>
           <span className="text-[11px] font-black uppercase opacity-70">Ходы</span>
-          <span className={`text-[26px] font-black ${hud && hud.movesLeft <= 5 ? "text-candy" : "text-gold-2"}`}>
+          <span className={`game-moves-count ${hud && hud.movesLeft <= 5 ? "text-candy" : "text-gold"}`}>
             {hud?.movesLeft ?? playLevel.moves}
           </span>
         </div>
-        <div className="card flex flex-1 items-center gap-2 overflow-x-auto px-2 py-1 no-scroll">
-          {goals.map((o) => (
-            <div key={o.label} className="flex shrink-0 flex-col items-center gap-1">
-              <div className="relative">
-                <ObjectiveIcon texture={o.texture} px={30} />
-                {o.finished && (
-                  <span className="on-mint absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full text-[10px]">✓</span>
-                )}
+        <div className="hud-plate game-objectives">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <span className="text-[11px] font-black uppercase opacity-70">Цели</span>
+            <span className="game-score">Счёт: {(hud?.score ?? 0).toLocaleString("ru-RU")}</span>
+          </div>
+          <div className="game-goals" role="group" aria-label="Цели уровня">
+            {goals.map((o) => (
+              <div key={o.label} className="game-goal" title={`${o.label}: ${o.done}/${o.target}`} aria-label={`${o.label}: ${o.done} из ${o.target}${o.finished ? ", выполнено" : ""}`}>
+                <div className="relative">
+                  <ObjectiveIcon texture={o.texture} px={30} />
+                  {o.finished && (
+                    <span className="on-mint absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full text-[10px]" aria-hidden="true">✓</span>
+                  )}
+                </div>
+                <div className="bar game-goal-bar" aria-hidden="true">
+                  <i style={{ width: `${Math.min(100, (o.done / o.target) * 100)}%` }} />
+                </div>
+                <span className="game-goal-count">{o.done}/{o.target}</span>
               </div>
-              <div className="bar h-2 w-[54px]">
-                <i style={{ width: `${Math.min(100, (o.done / o.target) * 100)}%` }} />
-              </div>
-              <span className="text-[10px] font-black opacity-80">
-                {o.done}/{o.target}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="card flex min-w-[96px] flex-col items-center justify-center px-2 py-1">
-          <span className="text-[11px] font-black uppercase opacity-70">Счёт</span>
-          <span className="text-[18px] font-black text-gold-2">{(hud?.score ?? 0).toLocaleString("ru-RU")}</span>
+            ))}
+          </div>
         </div>
       </div>
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden">
+      <div className="game-board relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {phase === "play" && (
           <GameCanvas
             level={playLevel}
             pre={pre}
             seed={seed}
             resume={canvasResume}
-            ftue={ftue && !canvasResume && !ftueDone()}
+            ftue={ftue}
             handle={board}
             onHud={setHud}
             onFinish={finish}
@@ -263,7 +263,8 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
           subtitle={isEvent ? "ивент-день" : undefined}
           finalLabel={isEvent ? (result.noReward ? "Награды — завтра" : "Терем дня пройден!") : undefined}
           hideReward={result.noReward}
-          onNext={() => (next ? restart(next) : onExit())}
+          nextLabel={changesChapter ? "Следующий этап →" : undefined}
+          onNext={onExit}
           onReplay={() => restart(level, [])}
           onHome={onExit}
         />
@@ -288,30 +289,24 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         />
       )}
       {askExit && (
-        <div
-          className="sheet-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAskExit(false);
-          }}
-        >
-          <section className="card card-solid sheet rise max-w-[340px] text-center">
-            <h2 className="sheet-title mb-2 text-[20px]">Выйти из уровня?</h2>
-            <p className="mb-4 text-[14px] opacity-80">Энергия и предбоевые бустеры уже списаны, но забег сохранится — с карты можно продолжить с того же места.</p>
-            <div className="flex flex-col gap-2">
-              <button className="btn btn-gold" onClick={() => setAskExit(false)}>
-                Остаться
-              </button>
-              <button className="btn btn-ghost" onClick={leave}>
-                Всё равно выйти
-              </button>
-            </div>
-          </section>
-        </div>
+        <Sheet title="Выйти из уровня?" onClose={() => setAskExit(false)}>
+          <p className="mb-4 text-center text-[14px] opacity-80">Энергия и предбоевые бустеры уже списаны, но забег сохранится — с карты можно продолжить с того же места.</p>
+          <div className="flex flex-col gap-2">
+            <button className="btn btn-gold" onClick={() => setAskExit(false)}>
+              Остаться
+            </button>
+            <button className="btn btn-ghost" onClick={leave}>
+              Всё равно выйти
+            </button>
+          </div>
+        </Sheet>
       )}
       {phase === "play" && (
         <div className="px-3 pb-safe text-center text-[11px] opacity-55">
           <Icon kind="bolt" px={14} className="mr-1 inline-block align-[-2px]" />
-          Перетяни фишку соседней — своп. Пустой клик снимает выбор.
+          {ftue && !ftueDone()
+            ? "Начни с подсвеченной пары: перетяни одну фишку к другой."
+            : "Перетяни фишку соседней — своп. Пустой клик снимает выбор."}
         </div>
       )}
     </div>

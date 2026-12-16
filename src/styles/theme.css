@@ -118,6 +118,12 @@
   #root {
     isolation: isolate;
   }
+
+  button:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 3px solid var(--color-sky);
+    outline-offset: 3px;
+  }
 }
 
 @layer components {
@@ -348,15 +354,6 @@
     box-shadow: inset 0 1px 0 #ffffff, 0 5px 12px rgba(18, 60, 92, 0.18);
   }
 
-  .chip-icon {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background-size: contain;
-    background-repeat: no-repeat;
-    background-position: center;
-  }
-
   .badge {
     position: absolute;
     top: -7px;
@@ -383,18 +380,86 @@
     z-index: 60;
     display: grid;
     place-items: center;
-    padding: 18px;
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     background: rgba(16, 48, 76, 0.45);
     backdrop-filter: blur(6px);
     animation: fade 0.2s ease;
   }
 
   .sheet {
-    width: min(520px, 100%);
-    max-height: 88vh;
-    overflow: auto;
-    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    width: min(440px, 100%);
+    min-width: 0;
+    max-height: min(760px, 90dvh, calc(100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom))));
+    overflow: hidden;
+    padding: 0;
     animation: pop-in 0.32s cubic-bezier(0.2, 1.4, 0.4, 1);
+  }
+
+  .sheet-wide {
+    width: min(536px, 100%);
+  }
+
+  .sheet-header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 12px clamp(12px, 3vw, 18px);
+    border-bottom: 1px solid color-mix(in srgb, var(--color-ink) 12%, transparent);
+  }
+
+  .sheet-header .sheet-title {
+    font-size: clamp(18px, 4.8vw, 22px);
+    overflow-wrap: anywhere;
+  }
+
+  .sheet .sheet-close {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 18px;
+  }
+
+  .sheet-body {
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px clamp(12px, 3vw, 18px) 20px;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+  }
+
+  .sheet-body .btn {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    padding: 10px 16px;
+    font-size: 14px;
+  }
+
+  .sheet-body .btn-lg {
+    padding: 12px 18px;
+    font-size: 17px;
+  }
+
+  .sheet-body .btn-ready {
+    animation: none;
+  }
+
+  .sheet-body .chip {
+    max-width: 100%;
+    min-width: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .wheel-face {
+    container-type: inline-size;
+    --wheel-size: 100cqi;
   }
 
   @keyframes fade {
@@ -674,7 +739,532 @@
     background: linear-gradient(180deg, #eef4fa 0%, #c3d2e0 55%, #a4b6c8 100%);
   }
 
-  /* Плавающие плитки событий: карта во весь экран, кнопки закреплены поверх неё. */
+  .map-shell {
+    position: relative;
+    overflow: hidden;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  .map-header {
+    position: relative;
+    z-index: 20;
+    flex: none;
+    align-self: center;
+    width: calc(100% - 16px);
+    max-width: 720px;
+    min-width: 0;
+    margin: 8px 8px 6px;
+    padding: 10px;
+  }
+
+  .map-title {
+    font-size: clamp(18px, 5vw, 22px);
+  }
+
+  /* ── HUD: панель ресурсов и строка этапа ─────────────────────────────────
+     Тёмная «приборная панель» вместо белых плашек: полупрозрачный градиент,
+     внутренняя подсветка сверху и посадочная тень снизу дают объём без
+     растровых текстур, а цветная оправа медали считывает валюту мгновенно. */
+
+  .hud-plate {
+    border-radius: 22px;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0) 40%),
+      linear-gradient(180deg, rgba(24, 39, 65, 0.86), rgba(10, 18, 32, 0.92));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -20px 30px rgba(0, 0, 0, 0.22),
+      0 10px 26px rgba(7, 20, 40, 0.34);
+    backdrop-filter: blur(16px) saturate(140%);
+    color: #eef4fb;
+  }
+
+  .hud-bar {
+    display: grid;
+    /* auto-fit держит капсулы равными и переносит строкой, а не растягивает на весь экран. */
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    align-items: stretch;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .hud-chip {
+    --hud-a: #23385a;
+    --hud-b: #101f36;
+    --hud-rim: rgba(255, 255, 255, 0.22);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 4px 7px 4px 4px;
+    border-radius: 999px;
+    border: 1px solid var(--hud-rim);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.02) 44%, rgba(0, 0, 0, 0.18)),
+      linear-gradient(180deg, var(--hud-a), var(--hud-b));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      0 2px 6px rgba(6, 16, 34, 0.35);
+    color: #fff;
+    font-weight: 900;
+    line-height: 1.05;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+    transition: transform 120ms ease, filter 120ms ease;
+  }
+
+  .hud-chip:not(:disabled):active {
+    transform: translateY(1px);
+    filter: brightness(1.08);
+  }
+
+  .hud-chip:focus-visible {
+    outline: 2px solid #ffe07a;
+    outline-offset: 2px;
+  }
+
+  .hud-coin {
+    --hud-a: #5b4514;
+    --hud-b: #241a06;
+    --hud-rim: rgba(255, 214, 122, 0.45);
+  }
+
+  .hud-gem {
+    --hud-a: #14456e;
+    --hud-b: #08243f;
+    --hud-rim: rgba(143, 208, 255, 0.45);
+  }
+
+  .hud-crown {
+    --hud-a: #4a1f66;
+    --hud-b: #23103a;
+    --hud-rim: rgba(226, 168, 255, 0.45);
+  }
+
+  .hud-energy {
+    --hud-a: #14563a;
+    --hud-b: #06291d;
+    --hud-rim: rgba(156, 240, 180, 0.45);
+  }
+
+  /* Гнездо под иконку: светлая «огранка», на тёмной пластине читается лучше,
+     чем сама цветная фишка на белом. */
+  .hud-medal {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: radial-gradient(115% 115% at 32% 26%, #ffffff 0%, #e7eff9 46%, #bac9db 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.9),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.24),
+      0 2px 5px rgba(0, 0, 0, 0.35);
+  }
+
+  .hud-stack {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .hud-value {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: clamp(13px, 3.9vw, 15px);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    /* Контур по периметру: цифра читается на любом тоне оправы, как в HD-играх,
+       а не тонет в градиенте плашки. */
+    text-shadow:
+      1px 0 0 rgba(0, 0, 0, 0.5),
+      -1px 0 0 rgba(0, 0, 0, 0.5),
+      0 1px 0 rgba(0, 0, 0, 0.5),
+      0 -1px 0 rgba(0, 0, 0, 0.5),
+      0 2px 6px rgba(0, 0, 0, 0.4);
+  }
+
+  .hud-timer {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    opacity: 0.78;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hud-meter {
+    display: block;
+    width: 100%;
+    height: 3px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .hud-meter > i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #9cf07a, #2fbf4f);
+    box-shadow: 0 0 6px rgba(47, 191, 79, 0.6);
+    transition: width 400ms linear;
+  }
+
+  .hud-plus {
+    position: absolute;
+    top: -6px;
+    right: -4px;
+    display: grid;
+    place-items: center;
+    width: 19px;
+    height: 19px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #ffe07a, #ffb400 60%, #e08f00);
+    color: #3a2a05;
+    font-size: 13px;
+    font-weight: 900;
+    line-height: 1;
+    text-shadow: none;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 4px rgba(0, 0, 0, 0.35);
+  }
+
+  .map-stage-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 9px;
+    min-width: 0;
+  }
+
+  /* Голубое «тиснение» заголовка рассчитано на небо, на тёмной панели оно
+     мылится — здесь тот же рельеф, но нейтральным теневым стеклом. */
+  .hud-plate .title-3d {
+    color: #ffffff;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5), 0 8px 18px rgba(0, 0, 0, 0.4);
+  }
+
+  .map-stage-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .map-stage-kicker {
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(238, 244, 251, 0.72);
+  }
+
+  .map-stage-count {
+    flex: none;
+    font-size: 11px;
+    font-weight: 900;
+    color: #ffe07a;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+
+  .map-stage-progress {
+    display: flex;
+    gap: 3px;
+    height: 6px;
+    margin-top: 6px;
+  }
+
+  .map-stage-progress > i {
+    flex: 1 1 0;
+    min-width: 2px;
+    height: 100%;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+
+  .map-stage-progress > .is-done {
+    background: linear-gradient(180deg, #9cf07a, #2fbf4f);
+    box-shadow: 0 0 8px rgba(47, 191, 79, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+
+  .map-stage-progress > .is-current {
+    background: linear-gradient(180deg, #ffe07a, #ffb400);
+    box-shadow: 0 0 10px rgba(255, 180, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  }
+
+  /* Сам узел сундука: кнопка несёт кольцо «горящести» (hot-ring), а пластину
+     рисует вложенная грань — иначе hot-ring и фон спорили бы за одно свойство. */
+  .map-chest {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 58px;
+    padding: 0;
+    border: 3px solid transparent;
+    border-radius: 18px;
+  }
+
+  /* Точка-индикатор вместо текстового бейджа: на пластине сундука цифры и так есть. */
+  .map-menu-badge {
+    top: -3px;
+    right: -3px;
+    width: 12px;
+    min-width: 12px;
+    height: 12px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .map-chest-face {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    width: 100%;
+    padding: 6px 2px 5px;
+    border-radius: 15px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02) 46%, rgba(0, 0, 0, 0.2)),
+      linear-gradient(180deg, #4a3413, #211705);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 6px rgba(6, 16, 34, 0.4);
+    color: #ffe07a;
+  }
+
+  .map-chest-count {
+    font-size: 10px;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+
+  .map-chest-label {
+    font-size: 8px;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 224, 122, 0.72);
+  }
+
+  /* ── HUD боя: тот же приборный слой, что и пластина карты ─────────────── */
+
+  .game-header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: max(6px, env(safe-area-inset-top)) 8px 0;
+  }
+
+  .game-back {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .game-header-slot {
+    flex: none;
+    width: 34px;
+  }
+
+  .game-level-name {
+    overflow: hidden;
+    font-size: clamp(14px, 4.2vw, 17px);
+    line-height: 1.15;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .game-hud {
+    display: flex;
+    flex: none;
+    align-items: stretch;
+    gap: 7px;
+    min-width: 0;
+    padding: 6px 8px 0;
+  }
+
+  .game-moves {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    min-width: 64px;
+    padding: 5px 10px 6px;
+    border-radius: 16px;
+  }
+
+  .game-moves-count {
+    font-size: 26px;
+    font-weight: 900;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-shadow:
+      1px 0 0 rgba(0, 0, 0, 0.5),
+      -1px 0 0 rgba(0, 0, 0, 0.5),
+      0 1px 0 rgba(0, 0, 0, 0.5),
+      0 -1px 0 rgba(0, 0, 0, 0.5),
+      0 3px 8px rgba(0, 0, 0, 0.45);
+  }
+
+  .game-objectives {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 5px;
+    padding: 6px 10px 7px;
+    border-radius: 16px;
+  }
+
+  .game-goals {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .game-goal {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .game-goal-bar {
+    width: 38px;
+    height: 5px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.28);
+    background: rgba(0, 0, 0, 0.32);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+
+  .game-goal-count {
+    font-size: 10px;
+    font-weight: 900;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+
+  .game-score {
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    color: #ffe07a;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+
+  .map-promos {
+    display: flex;
+  }
+
+  .map-nav {
+    position: relative;
+    z-index: 20;
+    display: grid;
+    flex: none;
+    align-self: center;
+    width: calc(100% - 16px);
+    max-width: 720px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+    margin: 6px 8px 8px;
+    padding: 8px;
+  }
+
+  .map-nav .act-float {
+    width: 100%;
+    min-width: 0;
+    height: 54px;
+    padding: 2px;
+    border-radius: 12px;
+    font-family: var(--font-body);
+    overflow-wrap: anywhere;
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 3px 0 rgba(34, 54, 79, 0.2);
+  }
+
+  .map-nav .badge {
+    top: 3px;
+    right: 3px;
+    min-width: 10px;
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  @media (max-height: 500px) {
+    .map-promos {
+      display: none;
+    }
+
+    .map-header {
+      margin-top: 4px;
+      padding: 6px 10px;
+    }
+
+    .map-title {
+      font-size: 17px;
+    }
+
+    .map-nav .act-float {
+      height: 48px;
+    }
+
+    .game-moves-count {
+      font-size: 20px;
+    }
+
+    .game-goal-bar {
+      width: 30px;
+    }
+
+    .game-header,
+    .game-hud {
+      padding-top: 2px;
+    }
+  }
+
+  @media (min-width: 900px) {
+    .map-nav {
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-height: 500px) and (min-width: 520px) {
+    .map-nav {
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+      gap: 4px;
+      padding: 6px;
+    }
+
+    .map-nav .act-float {
+      height: 56px;
+    }
+  }
+
   .act-float {
     position: relative;
     display: flex;
@@ -982,6 +1572,26 @@
     background: linear-gradient(180deg, rgba(26, 34, 48, 0.7), rgba(20, 26, 35, 0.55));
     border: 1px solid #27313f;
     backdrop-filter: blur(10px);
+  }
+
+  /* На «Бездне» панель становится глубже, а оправа медали — холоднее,
+     чтобы цветные валюты не сливались с почти чёрным фоном. */
+  html[data-theme="dark"] .hud-plate {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 40%),
+      linear-gradient(180deg, rgba(17, 25, 39, 0.94), rgba(9, 13, 20, 0.96));
+    border-color: #27313f;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 26px rgba(0, 0, 0, 0.5);
+  }
+
+  html[data-theme="dark"] .hud-medal {
+    background: radial-gradient(115% 115% at 32% 26%, #f4f8ff 0%, #cbd9e8 46%, #93a5ba 100%);
+  }
+
+  html[data-theme="dark"] .map-chest-face {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 46%, rgba(0, 0, 0, 0.3)),
+      linear-gradient(180deg, #2c2214, #14100a);
   }
 
   html[data-theme="dark"] .hot-ring {
