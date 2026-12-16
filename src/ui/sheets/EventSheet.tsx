@@ -22,7 +22,7 @@ export function EventSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title={EVENT_NAME} tone="mint" wide onClose={onClose}>
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="chip">
           <Icon kind="bolt" px={20} /> до конца: {timeLeft()}
         </span>

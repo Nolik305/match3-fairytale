@@ -138,7 +138,7 @@ export function CoinRushSheet({ onClose }: { onClose: () => void }) {
       {phase === "idle" && (
         <>
           <p className="mb-3 text-center text-[14px] opacity-80">Двадцать секунд ловим монеты. Бомба отнимает две секунды — не трогай её.</p>
-          <div className="mb-4 flex justify-center gap-3 text-center text-[13px] font-black">
+          <div className="mb-4 flex flex-wrap justify-center gap-2 text-center text-[13px] font-black">
             <span className="chip">
               <Icon kind="coin" px={22} /> +{COIN_VALUE}
             </span>
@@ -179,20 +179,22 @@ export function CoinRushSheet({ onClose }: { onClose: () => void }) {
       )}
 
       {phase !== "idle" && (
-        <div className="relative h-[46vh] min-h-[300px] overflow-hidden rounded-3xl inset select-none touch-none">
-          <div className="absolute inset-x-2 top-2 z-10 flex items-center justify-between text-[13px] font-black">
-            <span className="chip">
-              <Icon kind="bolt" px={18} /> {timeLeft}
-            </span>
-            <span className="chip">
-              <Icon kind="coin" px={18} /> {earned}
-            </span>
-            <span className="chip">
-              <Icon kind="gem" px={18} /> {gems}
-            </span>
-          </div>
-          <div className="bar absolute inset-x-2 top-[46px] z-10">
-            <i style={{ width: `${Math.max(0, (timeLeft / (GAME_MS / 1000)) * 100)}%` }} />
+        <div className="relative h-[clamp(200px,46dvh,360px)] min-w-0 max-w-full overflow-hidden rounded-3xl inset select-none touch-none">
+          <div className="absolute inset-x-2 top-2 z-10 font-black">
+            <div className="grid min-w-0 grid-cols-3 gap-1">
+              <span className="chip min-w-0 justify-center gap-1! px-1! py-1! text-[11px]!">
+                <Icon kind="bolt" px={18} /> <span className="min-w-0 [overflow-wrap:anywhere]">{timeLeft}</span>
+              </span>
+              <span className="chip min-w-0 justify-center gap-1! px-1! py-1! text-[11px]!">
+                <Icon kind="coin" px={18} /> <span className="min-w-0 [overflow-wrap:anywhere]">{earned}</span>
+              </span>
+              <span className="chip min-w-0 justify-center gap-1! px-1! py-1! text-[11px]!">
+                <Icon kind="gem" px={18} /> <span className="min-w-0 [overflow-wrap:anywhere]">{gems}</span>
+              </span>
+            </div>
+            <div className="bar mt-2">
+              <i style={{ width: `${Math.max(0, (timeLeft / (GAME_MS / 1000)) * 100)}%` }} />
+            </div>
           </div>
           {phase === "play" &&
             ents.map((e) => (
@@ -213,8 +215,8 @@ export function CoinRushSheet({ onClose }: { onClose: () => void }) {
             </span>
           ))}
           {phase === "done" && (
-            <div className="absolute inset-0 z-20 grid place-items-center bg-void/55">
-              <div className="card card-solid px-5 py-4 text-center">
+            <div className="absolute inset-0 z-20 grid min-w-0 place-items-center bg-void/55 p-2">
+              <div className="card card-solid min-w-0 max-h-full max-w-full overflow-y-auto px-[clamp(12px,4vw,20px)] py-3 text-center [overflow-wrap:anywhere]">
                 <div className="title-3d mb-1 text-[20px]">{earned >= state.coinRushBest && earned > 0 ? "Новый рекорд!" : "Поток сошёл"}</div>
                 <div className="mb-1 text-[15px] font-black text-gold-2">
                   +{earned} <Icon kind="coin" px={20} className="inline-block align-[-3px]" />
@@ -225,7 +227,7 @@ export function CoinRushSheet({ onClose }: { onClose: () => void }) {
                   )}
                 </div>
                 {earned > 0 && <div className="mb-3 text-[12px] opacity-70">Лучший результат: {state.coinRushBest}</div>}
-                <button className="btn btn-gold mt-2" onClick={onClose}>
+                <button className="btn btn-gold mt-2 min-w-0 max-w-full whitespace-normal" onClick={onClose}>
                   Забрать
                 </button>
               </div>

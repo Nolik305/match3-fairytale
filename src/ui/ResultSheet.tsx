@@ -26,6 +26,7 @@ export function WinSheet({
   coins,
   gems,
   hasNext,
+  nextLabel = "На карту →",
   onNext,
   onHome,
   onReplay,
@@ -39,6 +40,7 @@ export function WinSheet({
   coins: number;
   gems: number;
   hasNext: boolean;
+  nextLabel?: string;
   onNext: () => void;
   onHome: () => void;
   onReplay: () => void;
@@ -65,7 +67,7 @@ export function WinSheet({
           <span className="flex items-center justify-center gap-1.5 text-[15px] font-black text-ember">
             <Icon kind="flame" px={24} /> Серия ×{award.at}!
           </span>
-          <span className="mt-1 flex items-center justify-center gap-3 text-[14px] font-black">
+          <span className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[14px] font-black">
             <span className="flex items-center gap-1 text-gold-2">
               <Icon kind="coin" px={22} /> +{award.coins}
             </span>
@@ -91,15 +93,15 @@ export function WinSheet({
         </p>
       )}
       {!hideReward && (
-        <div className="mb-4 flex justify-center gap-3">
-          <div className="card flex items-center gap-2 px-3 py-2">
+        <div className="mb-4 flex flex-wrap justify-center gap-3">
+          <div className="card flex min-w-0 max-w-full items-center gap-2 px-3 py-2 [overflow-wrap:anywhere]">
             <Icon kind="coin" px={28} />
-            <span className="text-[18px] font-black text-gold-2">+{doubled ? coins * 2 : coins}</span>
+            <span className="min-w-0 text-[18px] font-black text-gold-2 [overflow-wrap:anywhere]">+{doubled ? coins * 2 : coins}</span>
           </div>
           {gems > 0 && (
-            <div className="card flex items-center gap-2 px-3 py-2">
+            <div className="card flex min-w-0 max-w-full items-center gap-2 px-3 py-2 [overflow-wrap:anywhere]">
               <Icon kind="gem" px={28} />
-              <span className="text-[18px] font-black text-sky">+{gems}</span>
+              <span className="min-w-0 text-[18px] font-black text-sky [overflow-wrap:anywhere]">+{gems}</span>
             </div>
           )}
         </div>
@@ -121,7 +123,7 @@ export function WinSheet({
         )}
         {hasNext ? (
           <button className="btn btn-gold btn-lg btn-ready" onClick={onNext}>
-            Дальше →
+            {nextLabel}
           </button>
         ) : (
           <button className="btn btn-gold btn-lg" onClick={onHome}>
@@ -129,10 +131,10 @@ export function WinSheet({
           </button>
         )}
         <div className="flex gap-2">
-          <button className="btn btn-ghost flex-1" onClick={onReplay}>
+          <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onReplay}>
             Ещё раз
           </button>
-          <button className="btn btn-ghost flex-1" onClick={onHome}>
+          <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onHome}>
             В меню
           </button>
         </div>
@@ -178,7 +180,7 @@ export function LoseSheet({
         </button>
         <div className="flex gap-2">
           <button
-            className="btn btn-mint flex-1"
+            className="btn btn-mint min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]"
             onClick={async () => {
               if (await showRewarded()) dispatch({ t: "watchAd", coins: AD_COINS });
             }}
@@ -186,7 +188,7 @@ export function LoseSheet({
             Реклама · +{AD_COINS}
           </button>
           <button
-            className="btn btn-ghost flex-1"
+            className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]"
             disabled={state.gems < ENERGY_REFILL_GEMS}
             onClick={() => dispatch({ t: "topUpEnergy" })}
           >
@@ -194,10 +196,10 @@ export function LoseSheet({
           </button>
         </div>
         <div className="flex gap-2">
-          <button className="btn btn-ghost flex-1" onClick={onReplay}>
+          <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onReplay}>
             Заново
           </button>
-          <button className="btn btn-ghost flex-1" onClick={onHome}>
+          <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onHome}>
             В меню
           </button>
         </div>

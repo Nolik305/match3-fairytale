@@ -31,23 +31,23 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
         {state.quests.map((q) => (
           <div
             key={q.id}
-            className={`flex items-center gap-2 rounded-[20px] border-2 p-2 ${
+            className={`grid min-w-0 grid-cols-[38px_minmax(0,1fr)] items-center gap-2 rounded-[20px] border-2 p-2 ${
               q.claimed ? "border-mint/60 bg-mint/15" : q.done ? "border-gold/70 bg-gold/10 hot-ring" : "b-line soft"
             }`}
           >
             <ObjectiveIcon texture={q.texture} px={38} />
-            <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-black leading-tight">{q.label}</div>
-              <div className="mt-1 flex items-center gap-2">
-                <div className="bar h-2 flex-1">
+            <div className="min-w-0">
+              <div className="text-[13px] font-black leading-tight [overflow-wrap:anywhere]">{q.label}</div>
+              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+                <div className="bar h-2 min-w-0 flex-[1_1_80px]">
                   <i style={{ width: `${Math.min(100, (q.progress / q.target) * 100)}%` }} />
                 </div>
-                <span className="text-[11px] font-black opacity-75">
+                <span className="min-w-0 max-w-full text-[11px] font-black opacity-75 [overflow-wrap:anywhere]">
                   {Math.min(q.progress, q.target)}/{q.target}
                 </span>
               </div>
             </div>
-            <div className="flex w-[86px] shrink-0 flex-col items-end gap-0.5">
+            <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <span className="flex items-center gap-1 text-[11px] font-black text-gold-2">
                 <Icon kind="coin" px={18} />
                 {q.coins}
@@ -63,9 +63,9 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
                 </span>
               )}
               {q.claimed ? (
-                <span className="text-[12px] font-black text-mint">Забрано ✓</span>
+                <span className="ml-auto max-w-full text-[12px] font-black text-mint">Забрано ✓</span>
               ) : q.done ? (
-                <button className="btn btn-gold px-3 py-1 text-[12px] btn-ready" onClick={() => dispatch({ t: "claimQuest", id: q.id })}>
+                <button className="btn btn-gold btn-ready ml-auto min-w-0 max-w-full shrink-0 whitespace-normal px-3! py-1! text-[12px]!" onClick={() => dispatch({ t: "claimQuest", id: q.id })}>
                   Взять
                 </button>
               ) : null}
@@ -75,21 +75,21 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
       </div>
 
       <div
-        className={`mb-4 flex items-center gap-3 rounded-[20px] border-2 p-3 ${
+        className={`mb-4 flex min-w-0 flex-wrap items-center gap-3 rounded-[20px] border-2 p-3 ${
           chestTaken ? "border-mint/60 bg-mint/15" : chestOpen ? "border-gold/70 bg-gold/10 hot-ring" : "b-line soft"
         }`}
       >
-        <Icon kind="chest" px={44} />
-        <div className="min-w-0 flex-1">
+        <Icon kind="chest" px={44} className="shrink-0" />
+        <div className="min-w-0 flex-[1_1_140px] [overflow-wrap:anywhere]">
           <div className="text-[14px] font-black">{QUEST_CHEST.label}</div>
           <div className="text-[12px] opacity-75">
             За все три задания · {QUEST_CHEST.coins} монет + {QUEST_CHEST.gems}◆ + {QUEST_CHEST.xp} опы
           </div>
         </div>
         {chestTaken ? (
-          <span className="shrink-0 text-[12px] font-black text-mint">Открыт</span>
+          <span className="ml-auto max-w-full shrink-0 text-[12px] font-black text-mint">Открыт</span>
         ) : (
-          <button className="btn btn-gold shrink-0 px-3 py-2 text-[13px]" disabled={!chestOpen} onClick={() => dispatch({ t: "claimQuestChest" })}>
+          <button className="btn btn-gold ml-auto min-w-0 max-w-full shrink-0 whitespace-normal px-3! py-2! text-[13px]!" disabled={!chestOpen} onClick={() => dispatch({ t: "claimQuestChest" })}>
             {chestOpen ? "Открыть" : `${doneCount}/3`}
           </button>
         )}
@@ -97,7 +97,7 @@ export function DailySheet({ onClose }: { onClose: () => void }) {
 
       <div className="mb-1 text-[13px] font-black uppercase tracking-wide opacity-70">Календарь входов</div>
       <p className="mb-2 text-[12px] opacity-70">Сегодняшний день — бесплатно. Пропущенный можно догнать за {CHECKIN_CATCHUP} монет, серия не сгорает.</p>
-      <div className="no-scroll mb-2 flex gap-2 overflow-x-auto pb-1">
+      <div className="no-scroll mb-2 flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1">
         {table.map((r) => {
           const taken = state.checkInDone.includes(r.day);
           const isToday = r.day === today;

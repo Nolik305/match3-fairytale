@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 /** Модальная шторка жанра: затемнение, «наклейка» по центру, крестик в углу. */
 export function Sheet({
@@ -15,6 +15,15 @@ export function Sheet({
   wide?: boolean;
 }) {
   const accent = { gold: "var(--tone-gold)", candy: "var(--tone-candy)", mint: "var(--tone-mint)", sky: "var(--tone-sky)" }[tone];
+  const titleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, []);
   return (
     <div
       className="sheet-backdrop"
@@ -22,15 +31,39 @@ export function Sheet({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <section className="card card-solid sheet rise" style={{ width: wide ? "min(640px, 100%)" : undefined }}>
-        <header className="mb-3 flex items-center gap-3">
-          <span className="h-3 w-3 rounded-full" style={{ background: accent, boxShadow: `0 0 14px ${accent}` }} />
-          <h2 className="sheet-title flex-1 text-[22px] leading-tight">{title}</h2>
-          <button className="btn btn-ghost px-3 py-1 text-lg" onClick={onClose} aria-label="Закрыть">
+      <section
+        className={`card card-solid sheet rise ${wide ? "sheet-wide" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          }
+          if (e.key !== "Tab") return;
+          const targets = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+          )).filter((el) => el.getClientRects().length > 0);
+          const first = targets[0];
+          const last = targets[targets.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last?.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first?.focus();
+          }
+        }}
+      >
+        <header className="sheet-header">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: accent, boxShadow: `0 0 14px ${accent}` }} />
+          <h2 id={titleId} className="sheet-title min-w-0 flex-1 leading-tight">{title}</h2>
+          <button ref={closeRef} className="btn btn-ghost sheet-close" onClick={onClose} aria-label="Закрыть">
             ✕
           </button>
         </header>
-        {children}
+        <div className="sheet-body">{children}</div>
       </section>
     </div>
   );

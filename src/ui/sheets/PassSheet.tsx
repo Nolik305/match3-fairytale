@@ -45,7 +45,7 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
     const ready = open && !taken && !lockedCol;
     return (
       <button
-        className={`flex w-full flex-col items-center gap-0.5 rounded-2xl border-2 px-1 py-2 text-[11px] font-black ${
+        className={`flex min-w-0 w-full flex-col items-center gap-0.5 rounded-2xl border-2 px-1 py-2 text-[11px] font-black ${
           taken
             ? "border-mint/60 bg-mint/15 opacity-70"
             : ready
@@ -75,12 +75,12 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title={SEASON_NAME} tone="sky" wide onClose={onClose}>
-      <div className="mb-2 flex items-center gap-3">
-        <span className="chip">
+      <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+        <span className="chip min-w-0 max-w-full flex-wrap">
           <Icon kind="star" px={20} /> уровень {level}/{tiers.length}
         </span>
-        <span className="text-[12px] font-black opacity-80">{maxed ? "сезон пройден" : `${into}/${step}`}</span>
-        <span className="chip ml-auto text-candy">⏳ {daysLeft} дн.</span>
+        <span className="min-w-0 text-[12px] font-black opacity-80 [overflow-wrap:anywhere]">{maxed ? "сезон пройден" : `${into}/${step}`}</span>
+        <span className="chip ml-auto min-w-0 max-w-full flex-wrap text-candy">⏳ {daysLeft} дн.</span>
       </div>
       <div className="bar mb-3 h-2 w-full">
         <i style={{ width: `${maxed ? 100 : (into / step) * 100}%` }} />
@@ -107,9 +107,9 @@ export function PassSheet({ onClose }: { onClose: () => void }) {
         </button>
       )}
 
-      <div ref={track} className="no-scroll mb-2 flex gap-2 overflow-x-auto pb-2">
+      <div ref={track} className="no-scroll mb-2 flex min-w-0 max-w-full gap-2 overflow-x-auto pb-2">
         {tiers.map((t) => (
-          <div key={t.tier} data-current={t.tier === Math.min(tiers.length, level + 1) ? true : undefined} className="flex w-[112px] shrink-0 flex-col gap-1">
+          <div key={t.tier} data-current={t.tier === Math.min(tiers.length, level + 1) ? true : undefined} className="flex w-[112px] min-w-0 shrink-0 flex-col gap-1">
             <div
               className={`grid h-8 place-items-center rounded-xl text-[13px] font-black ${
                 level >= t.tier ? "on-gold" : t.tier === tiers.length ? "bg-candy text-white" : "on-dark"

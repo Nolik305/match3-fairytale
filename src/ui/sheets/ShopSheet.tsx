@@ -9,10 +9,10 @@ import { Sheet } from "../Sheet";
 function OfferCard({ offer, onBuy, bought, disabled }: { offer: Offer; onBuy: () => void; bought: number; disabled: boolean }) {
   const price = offer.price;
   return (
-    <article className={`card relative flex flex-col gap-2 p-3 ${offer.hot ? "hot-ring shine" : ""}`}>
-      <div className="flex items-center gap-2">
-        <Icon kind={offer.icon.replace(/^ic_/, "")} px={38} />
-        <div className="flex-1">
+    <article className={`card relative flex min-w-0 flex-col gap-2 p-3 ${offer.hot ? "hot-ring shine" : ""}`}>
+      <div className="flex min-w-0 items-center gap-2">
+        <Icon kind={offer.icon.replace(/^ic_/, "")} px={38} className="shrink-0" />
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <h3 className="text-[15px] font-black leading-tight">{offer.title}</h3>
           <p className="text-[12px] opacity-70">{offer.note}</p>
         </div>
@@ -20,17 +20,17 @@ function OfferCard({ offer, onBuy, bought, disabled }: { offer: Offer; onBuy: ()
       </div>
       <div className="flex flex-wrap gap-1 text-[12px] font-black">
         {offer.grant.coins ? (
-          <span className="chip">
+          <span className="chip min-w-0 max-w-full flex-wrap [overflow-wrap:anywhere]">
             <Icon kind="coin" px={18} /> +{offer.grant.coins}
           </span>
         ) : null}
         {offer.grant.gems ? (
-          <span className="chip">
+          <span className="chip min-w-0 max-w-full flex-wrap [overflow-wrap:anywhere]">
             <Icon kind="gem" px={18} /> +{offer.grant.gems}
           </span>
         ) : null}
         {Object.entries(offer.grant.boosters ?? {}).map(([kind, n]) => (
-          <span key={kind} className="chip">
+          <span key={kind} className="chip min-w-0 max-w-full flex-wrap [overflow-wrap:anywhere]">
             <Icon kind={kind} px={18} /> +{n}
           </span>
         ))}
@@ -59,7 +59,7 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Лавка сказок" wide onClose={onClose}>
-      <div className="mb-3 grid gap-2 sm:grid-cols-3">
+      <div className="mb-3 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-2">
         {offers.map((offer) => {
           const bought = state.purchases[offer.id] ?? 0;
           const spent = offer.limit > 0 && bought >= offer.limit;
@@ -76,9 +76,9 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="card mb-3 p-3">
-        <div className="mb-2 flex items-center gap-2">
-          <Icon kind="key" px={34} />
-          <div className="flex-1">
+        <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+          <Icon kind="key" px={34} className="shrink-0" />
+          <div className="min-w-0 flex-[1_1_160px] [overflow-wrap:anywhere]">
             <h3 className="text-[15px] font-black">Чертог</h3>
             <p className="text-[12px] opacity-70">
               {isVip(state)
@@ -86,20 +86,21 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
                 : "Короны не продаются — только сериями побед. Коллекция: " + STREAK_TIERS.map((t) => `×${t.at}`).join(", ") + "."}
             </p>
           </div>
-          <span className="chip">
-            <Icon kind="crown" px={20} /> {state.crowns}
+          <span className="chip min-w-0 max-w-full flex-wrap">
+            <Icon kind="crown" px={20} /> <span className="min-w-0 [overflow-wrap:anywhere]">{state.crowns}</span>
           </span>
         </div>
-        <div className="mb-2 flex flex-wrap gap-1 text-[12px] font-black">
-          <span className="chip">
+        <div className="mb-2 flex min-w-0 flex-wrap gap-1 text-[12px] font-black">
+          <span className="chip min-w-0 max-w-full flex-wrap">
             <Icon kind="energy" px={18} /> +2 ♥ к потолку
           </span>
-          <span className="chip">
-            <Icon kind="pouch" px={18} /> жалованье: {VIP_STIPEND.coins} монет и {VIP_STIPEND.gems} ◆ в день
+          <span className="chip min-w-0 max-w-full">
+            <Icon kind="pouch" px={18} className="shrink-0" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">жалованье: {VIP_STIPEND.coins} монет и {VIP_STIPEND.gems} ◆ в день</span>
           </span>
         </div>
         <button
-          className={`btn w-full ${isVip(state) ? "btn-mint" : "btn-gold"}`}
+          className={`btn min-w-0 w-full flex-wrap whitespace-normal ${isVip(state) ? "btn-mint" : "btn-gold"}`}
           disabled={state.crowns < VIP_COST}
           onClick={() => {
             dispatch({ t: "buyVip" });
@@ -110,11 +111,11 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
-      <div className="card p-3">
+      <div className="card min-w-0 p-3">
         <h3 className="mb-2 text-[15px] font-black">Бесплатно</h3>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2">
           <button
-            className="btn btn-mint"
+            className="btn btn-mint min-w-0 max-w-full flex-wrap whitespace-normal [overflow-wrap:anywhere]"
             onClick={async () => {
               if (await showRewarded()) dispatch({ t: "watchAd", coins: AD_COINS });
             }}
@@ -122,7 +123,7 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
             <Icon kind="bolt" px={22} /> Реклама · +{AD_COINS}
           </button>
           <button
-            className="btn btn-sky"
+            className="btn btn-sky min-w-0 max-w-full flex-wrap whitespace-normal [overflow-wrap:anywhere]"
             onClick={() => {
               void share("Сказочные кристаллы", "Три в ряд с русскими сказками — играй со мной!");
               dispatch({ t: "share", coins: SHARE_COINS });
@@ -131,7 +132,7 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
             Поделиться · +1 ◆
           </button>
           <button
-            className="btn btn-mint"
+            className="btn btn-mint min-w-0 max-w-full flex-wrap whitespace-normal [overflow-wrap:anywhere]"
             disabled={state.energy >= energyCap(state)}
             onClick={async () => {
               if (await showRewarded()) dispatch({ t: "adEnergy" });
@@ -140,7 +141,7 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
             <Icon kind="energy" px={22} /> Реклама · +2 ♥
           </button>
           <button
-            className="btn btn-ghost"
+            className="btn btn-ghost min-w-0 max-w-full flex-wrap whitespace-normal [overflow-wrap:anywhere]"
             disabled={state.gems < ENERGY_REFILL_GEMS || state.energy >= energyCap(state)}
             onClick={() => dispatch({ t: "topUpEnergy" })}
           >

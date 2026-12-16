@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { createRun, objectiveProgress, starThresholds } from "../game/engine";
+import { progressionIndex } from "../game/levels";
 import type { LevelDef, SpecialKind } from "../game/types";
 import { ENERGY_REFILL_GEMS } from "../meta/economy";
-import { energyCap, RESCUE_MOVES } from "../meta/save";
+import { energyCap, EVENT_LEVEL_MIN, RESCUE_MOVES } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
 import { showRewarded } from "../platform/vk";
 import { ObjectiveIcon } from "./Sprite";
@@ -54,50 +55,50 @@ export function StartSheet({
   };
 
   return (
-    <Sheet title={`Уровень ${level.id}. ${level.name}`} onClose={onExit}>
-      <div className="mb-3 flex flex-wrap gap-2">
+    <Sheet title={`${level.id >= EVENT_LEVEL_MIN ? "Терем дня" : `Уровень ${progressionIndex(level.id) + 1}`}. ${level.name}`} onClose={onExit}>
+      <div className="mb-3 flex min-w-0 flex-wrap gap-2">
         {views.map((v) => (
-          <div key={v.label} className="chip">
+          <div key={v.label} className="chip min-w-0 max-w-full">
             <ObjectiveIcon texture={v.texture} px={22} />
-            <span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
               {v.label}: {v.target}
             </span>
           </div>
         ))}
       </div>
-      <div className="mb-3 grid grid-cols-3 gap-2 text-center text-[13px] font-black">
-        <div className="card px-2 py-2">
+      <div className="mb-3 grid min-w-0 grid-cols-3 gap-2 text-center text-[clamp(10px,3vw,13px)] font-black [overflow-wrap:anywhere]">
+        <div className="card min-w-0 px-[clamp(4px,1.5vw,8px)] py-2">
           <div className="opacity-70">Ходов</div>
-          <div className="text-[20px] text-gold-2">{level.moves}</div>
+          <div className="text-[clamp(16px,5vw,20px)] text-gold-2">{level.moves}</div>
         </div>
-        <div className="card px-2 py-2">
+        <div className="card min-w-0 px-[clamp(4px,1.5vw,8px)] py-2">
           <div className="opacity-70">★★ если ≤</div>
-          <div className="text-[20px] text-gold-2">{two}</div>
+          <div className="text-[clamp(16px,5vw,20px)] text-gold-2">{two}</div>
         </div>
-        <div className="card px-2 py-2">
+        <div className="card min-w-0 px-[clamp(4px,1.5vw,8px)] py-2">
           <div className="opacity-70">★★★ если ≤</div>
-          <div className="text-[20px] text-gold-2">{three}</div>
+          <div className="text-[clamp(16px,5vw,20px)] text-gold-2">{three}</div>
         </div>
       </div>
       {level.hint && <p className="mb-3 rounded-2xl bg-gold/15 p-3 text-[14px] leading-snug text-gold-2">{level.hint}</p>}
 
       <div className="mb-4">
         <div className="mb-2 text-[13px] font-black uppercase tracking-wide opacity-70">Взять с собой</div>
-        <div className="flex gap-2">
+        <div className="grid min-w-0 max-w-[220px] grid-cols-3 gap-2">
           {PRE.map((b) => {
             const owned = state.boosts[b.stock] ?? 0;
             const on = picked.includes(b.stock);
             return (
               <button
                 key={b.stock}
-                className={`grid h-[68px] w-[68px] place-content-center gap-0.5 rounded-2xl border-2 ${
+                className={`grid h-[68px] min-w-0 w-full grid-cols-[minmax(0,1fr)] content-center place-items-center gap-0.5 rounded-2xl border-2 ${
                   on ? "-translate-y-1 border-gold bg-gold/25" : owned > 0 ? "slot" : "border-ink/10 bg-ink/5 opacity-50"
                 }`}
                 onClick={() => toggle(b.stock)}
                 title={`${b.label} · в запасе ${owned}`}
               >
                 <ObjectiveIcon texture={b.texture} px={32} />
-                <span className="text-[11px] font-black">{owned}</span>
+                <span className="min-w-0 max-w-full text-[clamp(10px,3vw,11px)] font-black [overflow-wrap:anywhere]">{owned}</span>
               </button>
             );
           })}
@@ -143,14 +144,14 @@ export function StartSheet({
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-3">
-          <span className="chip">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <span className="chip min-w-0 max-w-full shrink-0">
             <ObjectiveIcon texture="ic_heart" px={20} />
-            <span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
               {state.energy}/{energyCap(state)}
             </span>
           </span>
-          <button className="btn btn-gold btn-lg btn-ready flex-1" onClick={play}>
+          <button className="btn btn-gold btn-lg btn-ready min-w-0 max-w-full flex-[1_1_160px] whitespace-normal px-[clamp(12px,4vw,34px)]! text-[clamp(16px,4.5vw,20px)]! [overflow-wrap:anywhere]" onClick={play}>
             Играть · 1 ♥
           </button>
         </div>

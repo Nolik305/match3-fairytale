@@ -39,17 +39,17 @@ export function TeamSheet({ onClose }: { onClose: () => void }) {
             const done = state.teamClaimed.includes(i);
             const ready = !done && total >= s.at;
             return (
-              <li key={s.at} className="flex items-center gap-2">
-                <span className="w-16 shrink-0 text-[12px] font-black opacity-70">{(s.at / 1000).toLocaleString("ru-RU")}k</span>
-                <span className="flex flex-1 items-center gap-1.5 text-[13px] font-black">
+              <li key={s.at} className="grid min-w-0 grid-cols-[min-content_minmax(0,1fr)_auto] items-center gap-2">
+                <span className="text-[12px] font-black opacity-70">{(s.at / 1000).toLocaleString("ru-RU")}k</span>
+                <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-black">
                   <Icon kind={s.booster ? "star" : s.gems ? "gem" : "coin"} px={20} />
-                  {s.label}
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{s.label}</span>
                 </span>
                 {done ? (
-                  <span className="text-[13px] font-black text-mint">✓</span>
+                  <span className="shrink-0 text-[13px] font-black text-mint">✓</span>
                 ) : (
                   <button
-                    className={`btn ${ready ? "btn-gold" : "btn-ghost"} px-2.5! py-1! text-[12px]!`}
+                    className={`btn ${ready ? "btn-gold" : "btn-ghost"} shrink-0 px-2.5! py-1! text-[12px]!`}
                     disabled={!ready}
                     onClick={() => dispatch({ t: "claimTeam", step: i })}
                   >
@@ -66,13 +66,13 @@ export function TeamSheet({ onClose }: { onClose: () => void }) {
         <h3 className="mb-2 text-[15px] font-black">Состав</h3>
         <ul className="space-y-1">
           {board.map((m, i) => (
-            <li key={m.key} className={`flex items-center gap-2 rounded-2xl px-2 py-1 ${m.key === "me" ? "hot-ring bg-gold/15 font-black" : ""}`}>
+            <li key={m.key} className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl px-2 py-1 ${m.key === "me" ? "hot-ring bg-gold/15 font-black" : ""}`}>
               <span className="w-5 shrink-0 text-center text-[13px] font-black">{i + 1}</span>
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/70 bg-ink/10 text-[13px] font-black">
                 {m.name.slice(0, 1)}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[13px]">{m.name}</span>
-              <span className="shrink-0 text-[13px] font-black text-gold-2">{m.score.toLocaleString("ru-RU")}</span>
+              <span className="min-w-0 flex-[1_1_64px] truncate text-[13px]">{m.name}</span>
+              <span className="ml-auto min-w-0 max-w-full shrink-0 text-right text-[13px] font-black text-gold-2 [overflow-wrap:anywhere]">{m.score.toLocaleString("ru-RU")}</span>
             </li>
           ))}
         </ul>

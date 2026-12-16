@@ -27,7 +27,7 @@ export function BoosterBar({
 }) {
   const { state } = useMeta();
   return (
-    <div className="flex items-center justify-center gap-2 px-3 pb-2">
+    <div className="flex shrink-0 items-center justify-center gap-2 px-3 pb-safe">
       {IN_RUN.map(({ kind, label }) => {
         const owned = state.boosts[kind] ?? 0;
         const price = BOOSTER_PRICE[kind].coins ?? 0;

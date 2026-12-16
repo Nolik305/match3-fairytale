@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { WHEEL_SPIN_GEMS, pickWheelIndex, wheelPrizes, type WheelPrize } from "../../meta/events";
 import { dayIndex } from "../../meta/save";
+import { requestWheelSpin } from "../../meta/sync";
 import { useMeta } from "../../meta/useMeta";
 import { Icon } from "../Sprite";
 import { Sheet } from "../Sheet";
@@ -35,25 +36,39 @@ export function WheelSheet({ onClose }: { onClose: () => void }) {
   const [rot, setRot] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [won, setWon] = useState<WheelPrize | null>(null);
+  /** Пока сектор спрашивают у сервера, второй спин не запускаем. */
+  const busy = useRef(false);
 
   function spin() {
-    if (spinning) return;
-    const cost = free ? 0 : WHEEL_SPIN_GEMS;
+    if (spinning || busy.current) return;
     if (!free && state.gems < WHEEL_SPIN_GEMS) return;
-    const idx = pickWheelIndex(Math.random(), prizes);
-    setWon(null);
-    setSpinning(true);
-    // Целых 4 оборота + доводка до нужного сектора от текущего угла.
-    const base = rot - Math.floor(rot / 360) * 360;
-    const target = (360 - slots[idx].angle - 0.4) % 360; // чуть левее центра — указатель «прошёл» сектор
-    const delta = (target - base + 360) % 360;
-    const next = rot + 4 * 360 + delta;
-    setRot(next);
-    window.setTimeout(() => {
-      setSpinning(false);
-      setWon(prizes[idx]);
-      dispatch({ t: "spinWheel", free, gemsCost: cost, prize: prizes[idx] });
-    }, SPIN_MS);
+    busy.current = true;
+    void (async () => {
+      try {
+        // Сектор присуждает сервер: приз в запросе игроку не верим, а указатель
+        // должен остановиться ровно на том секторе, который сервер назвал.
+        const spun = await requestWheelSpin();
+        const idx = spun?.index ?? pickWheelIndex(Math.random(), prizes);
+        const prize = spun?.prize ?? prizes[idx];
+        // Бесплатность берём у сервера: локальное состояние могло устареть, а цена
+        // в действии обязана совпадать с той, что спишет редьюсер.
+        const paid = !(spun?.free ?? free);
+        setWon(null);
+        setSpinning(true);
+        // Целых 4 оборота + доводка до нужного сектора от текущего угла.
+        const base = rot - Math.floor(rot / 360) * 360;
+        const target = (360 - slots[idx].angle - 0.4) % 360; // чуть левее центра — указатель «прошёл» сектор
+        const delta = (target - base + 360) % 360;
+        setRot(rot + 4 * 360 + delta);
+        window.setTimeout(() => {
+          setSpinning(false);
+          setWon(prize);
+          dispatch({ t: "spinWheel", free: !paid, gemsCost: paid ? WHEEL_SPIN_GEMS : 0, prize });
+        }, SPIN_MS);
+      } finally {
+        busy.current = false;
+      }
+    })();
   }
 
   const prizeText = won
@@ -72,7 +87,7 @@ export function WheelSheet({ onClose }: { onClose: () => void }) {
         {free ? "Бесплатное кручение сегодня доступно." : `Бесплатный спин уже взят. Повтор — за ${WHEEL_SPIN_GEMS} ◆.`}
       </p>
       <div className="mb-4 flex flex-col items-center">
-        <div className="relative h-[266px] w-[266px]">
+        <div className="wheel-face relative aspect-square w-full max-w-[266px]">
           {/* указатель */}
           <div
             className="absolute left-1/2 top-[-6px] z-20 -translate-x-1/2"
@@ -104,7 +119,7 @@ export function WheelSheet({ onClose }: { onClose: () => void }) {
               <div
                 key={i}
                 className="absolute left-1/2 top-1/2 flex flex-col items-center gap-0.5"
-                style={{ transform: `translate(-50%,-50%) rotate(${s.angle}deg) translateY(-88px) rotate(${-s.angle}deg)` }}
+                style={{ transform: `translate(-50%,-50%) rotate(${s.angle}deg) translateY(calc(var(--wheel-size) * -0.33)) rotate(${-s.angle}deg)` }}
               >
                 <Icon kind={s.prize.icon} px={26} />
                 <span className="text-[11px] font-black" style={{ color: "rgba(34,54,79,0.8)" }}>{s.prize.label}</span>

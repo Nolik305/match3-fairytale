@@ -76,11 +76,11 @@ export function LeadersSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Зал славы" tone="sky" wide onClose={onClose}>
-      <div className="mb-3 flex justify-center gap-2">
+      <div className="mb-3 grid min-w-0 grid-cols-3 gap-2">
         {tabs.map((t) => (
           <button
             key={t.id}
-            className={`btn ${tab === t.id ? "btn-gold" : "btn-ghost"} px-3! py-1.5! text-[12px]!`}
+            className={`btn ${tab === t.id ? "btn-gold" : "btn-ghost"} min-w-0 whitespace-normal px-2! py-1.5! text-[12px]! [overflow-wrap:anywhere]`}
             onClick={() => {
               setTab(t.id);
               setNote(null);
@@ -93,7 +93,7 @@ export function LeadersSheet({ onClose }: { onClose: () => void }) {
 
       {tab === "hall" && (
         <div className="card p-3">
-          <div className="mb-2 flex items-center justify-between text-[12px] font-black opacity-70">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[12px] font-black opacity-70">
             <span>Герои недели</span>
             <span>
               Ваше место: {boardRank(board, "me")} из {board.length}
@@ -127,7 +127,7 @@ export function LeadersSheet({ onClose }: { onClose: () => void }) {
                     <Avatar photo={m.photo} name={m.name} />
                     <span className="min-w-0 flex-1 truncate text-[14px]">{m.name}</span>
                     <button
-                      className="btn btn-mint px-2.5! py-1! text-[12px]!"
+                      className="btn btn-mint shrink-0 px-2.5! py-1! text-[12px]!"
                       onClick={() => {
                         void inviteMate(m.id, `Помоги собрать кристаллы! ${APP_LINK}`);
                       }}
@@ -172,8 +172,8 @@ export function LeadersSheet({ onClose }: { onClose: () => void }) {
       )}
 
       {note && <p className="inset mt-3 rounded-2xl px-3 py-2 text-[12px] font-bold">{note}</p>}
-      <div className="chip mx-auto mt-3 w-fit">
-        <Icon kind="trophy" px={20} /> мои очки: {state.totalScore.toLocaleString("ru-RU")}
+      <div className="chip mx-auto mt-3 w-fit min-w-0 max-w-full flex-wrap justify-center text-center">
+        <Icon kind="trophy" px={20} /> <span className="min-w-0 [overflow-wrap:anywhere]">мои очки: {state.totalScore.toLocaleString("ru-RU")}</span>
       </div>
     </Sheet>
   );
