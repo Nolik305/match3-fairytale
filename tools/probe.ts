@@ -163,7 +163,11 @@ function pump(n: number): void {
   const g = H.g;
   if (!g || pumpError) return;
   for (let i = 0; i < n; i++) {
-    H.vt += 16.7;
+    // Тактовка берётся от ЧАСОВ СЦЕНЫ, а не от собственного счётчика: на
+    // видимой странице параллельно крутится настоящий rAF-цикл, и шаг с
+    // отставанием по времени дал бы отрицательный delta — tweenClock встал бы,
+    // а замеры «сколько длится фаза» показали бы мгновенную анимацию.
+    H.vt = Math.max(H.vt, H.sc ? H.sc.time.now : H.vt) + 16.7;
     try {
       g.loop.step(H.vt);
     } catch (e) {
@@ -381,6 +385,152 @@ async function play(label: string, a: Pos, b: Pos): Promise<Record<string, unkno
   };
 }
 
+/**
+ * Покадровая лента одного хода: чем именно занят кадр (размен, гашение, падение),
+ * сколько это длится и где фазы стыкуются. Нужна, чтобы сравнивать боёвку с
+ * эталоном не «на глаз», а миллисекундами — кадры качаются по 16.7 мс.
+ */
+async function timelineMove(label: string, a: Pos, b: Pos): Promise<Record<string, unknown>> {
+  const sc = H.sc;
+  if (!sc) return { label, fail: "no scene" };
+  reset();
+  const t0 = sc.tweenClock();
+  const prev = new Map<number, { x: number; y: number; w: number; al: number }>();
+  const frames: { t: number; move: number; fade: number; grow: number; appear: number; n: number }[] = [];
+  let lastN = 0;
+  const read = (): void => {
+    let move = 0;
+    let fade = 0;
+    let grow = 0;
+    let appear = 0;
+    let n = 0;
+    sc.tiles.forEach((sprite, id) => {
+      if (!sprite.active) return;
+      n++;
+      const cur = { x: sprite.x, y: sprite.y, w: sprite.displayWidth, al: sprite.alpha };
+      const p = prev.get(id);
+      if (p) {
+        if (Math.abs(cur.x - p.x) + Math.abs(cur.y - p.y) > 0.6) move++;
+        if (cur.al < p.al - 0.01) fade++;
+        // Проявление в кармане — обратный твин альфы. Без этой ветки кадр,
+        // в котором плитка проступает на месте, классифицировался как простой,
+        // и «невидимое» оживление поля выглядело дырой в тайминге.
+        else if (cur.al > p.al + 0.01) appear++;
+        if (Math.abs(cur.w - p.w) > 0.8) grow++;
+      }
+      prev.set(id, cur);
+    });
+    if (n < lastN) fade = Math.max(fade, 2);
+    lastN = n;
+    // Блокеры (лёд, цепи, ящики) живут в отдельной карте: без их тряски и
+    // вспышки ход на 21-м уровне выглядел как 384 мс мёртвого поля, хотя в это
+    // время как раз рвались цепи.
+    sc.blockers?.forEach((sprite: Phaser.GameObjects.Image, id: number) => {
+      if (!sprite.active) return;
+      const bk = -1 - id;
+      const cur = { x: sprite.x, y: sprite.y, w: sprite.displayWidth, al: sprite.alpha };
+      const p = prev.get(bk);
+      if (p) {
+        if (Math.abs(cur.x - p.x) + Math.abs(cur.y - p.y) > 0.6) move++;
+        if (cur.al < p.al - 0.01) fade++;
+        else if (cur.al > p.al + 0.01) appear++;
+        if (Math.abs(cur.w - p.w) > 0.8) grow++;
+      }
+      prev.set(bk, cur);
+    });
+    frames.push({ t: Math.round(sc.tweenClock() - t0), move, fade, grow, appear, n });
+  };
+  H.rec = true;
+  H.done = false;
+  H.onFrame = read;
+  sc.attemptSwap(a, b).then(
+    () => {
+      H.done = true;
+    },
+    () => {
+      H.done = true;
+    },
+  );
+  let guard = 0;
+  while (!H.done && guard < 900) {
+    pump(1);
+    guard++;
+    await tick();
+  }
+  pump(2);
+  H.onFrame = null;
+  H.rec = false;
+  const kindOf = (f: { move: number; fade: number; grow: number; appear: number }): string =>
+    f.fade >= 2 ? "clear" : f.move >= 3 ? "fall" : f.move > 0 ? "slide" : f.appear > 0 ? "appear" : f.grow > 0 ? "pulse" : "idle";
+  const phases: { kind: string; ms: number; at: number }[] = [];
+  let cur = { kind: kindOf(frames[0] ?? { move: 0, fade: 0, grow: 0 }), at: 0 };
+  for (const f of frames) {
+    const k = kindOf(f);
+    if (k !== cur.kind) {
+      phases.push({ kind: cur.kind, ms: f.t - cur.at, at: cur.at });
+      cur = { kind: k, at: f.t };
+    }
+  }
+  phases.push({ kind: cur.kind, ms: (frames[frames.length - 1]?.t ?? 0) - cur.at, at: cur.at });
+  let flying = 0;
+  sc.tiles.forEach((sprite) => {
+    if (sc.tweens.getTweensOf(sprite).length > 0) flying++;
+  });
+  // Страж тактовки: tweenClock стоит на месте, пока не крутится update-цикл.
+  // Если на кадр пришлось меньше 8 мс игрового времени — страница не качалась,
+  // и нулевые фазы означают «часы встали», а не «анимация мгновенная».
+  const span = Math.round(sc.tweenClock() - t0);
+  const msPerFrame = frames.length > 1 ? Math.round((span / (frames.length - 1)) * 10) / 10 : 0;
+  return {
+    label,
+    swap: `${a.r},${a.c}>${b.r},${b.c}`,
+    totalMs: span,
+    frames: frames.length,
+    msPerFrame,
+    stalled: msPerFrame < 8,
+    pumpError,
+    phases: phases.filter((p) => !(p.kind === "idle" && p.ms < 20)),
+    stream: sc.run.events.slice(0, 40).map((e) => {
+      if (e.t === "fall") return `fall ${e.from.r},${e.from.c}>${e.to.r},${e.to.c}`;
+      if (e.t === "spawn") return `spawn ${e.to.r},${e.to.c}`;
+      if (e.t === "clear") return `clear${e.cascade} n${e.cells.length}`;
+      if (e.t === "blocker") return `blocker ${e.pos.r},${e.pos.c} ${e.kind}`;
+      if (e.t === "swap" || e.t === "swapBack" || e.t === "invalidSwap") return `${e.t} ${e.a.r},${e.a.c}>${e.b.r},${e.b.c}`;
+      if (e.t === "specialCreated") return `made ${e.pos.r},${e.pos.c}`;
+      if (e.t === "specialFire") return `fire ${e.pos.r},${e.pos.c}`;
+      if (e.t === "item") return `item ${e.pos.r},${e.pos.c} ${e.kind}`;
+      if (e.t === "delivery") return `delivery ${e.pos.r},${e.pos.c} ${e.kind}`;
+      return e.t;
+    }),
+    worst: Math.round(H.worst * 100) / 100,
+    worstAt: H.worstAt ? `${H.worstAt.pair} @кадр ${H.worstAt.f}` : null,
+    ovFrames: H.ov,
+    coFrames: H.co,
+    flying,
+  };
+}
+
+export async function timeline(levelId: number, seed = 7, n = 4): Promise<unknown> {
+  const b = (await boot(levelId, seed)) as Record<string, unknown>;
+  if (b.fail) return b;
+  const out: Record<string, unknown>[] = [b];
+  for (let k = 0; k < n; k++) {
+    const sc = H.sc;
+    if (!sc) break;
+    if (sc.run.status !== "playing") {
+      out.push({ skip: sc.run.status });
+      break;
+    }
+    const pair = hint(sc.run);
+    if (!pair) {
+      out.push({ skip: "no hint" });
+      break;
+    }
+    out.push(await timelineMove(`hint ${k + 1}`, pair[0], pair[1]));
+  }
+  return out;
+}
+
 export async function hintSwaps(levelId: number, seed = 7, n = 4): Promise<unknown> {
   const b = (await boot(levelId, seed)) as Record<string, unknown>;
   if (b.fail) return b;
@@ -546,6 +696,29 @@ export async function combos(levelId: number, seed = 7, pairs: [SpecialKind, Spe
 export function clock(): Record<string, number> {
   const sc = H.sc;
   return sc ? { vt: Math.round(H.vt), clock: Math.round(sc.time.now), tween: Math.round(sc.tweenClock()) } : {};
+}
+
+/**
+ * Ручной шаг тактовки: `n` кадров по 16,7 мс. Нужен, чтобы снять конкретный
+ * кадр анимации скриншотом — на скрытой странице rAF не приходит, и без
+ * явного привода сцена стоит, а скриншот показывает один и тот же кадр.
+ */
+export function step(n = 1): Record<string, number> {
+  pump(Math.max(1, Math.min(60, n)));
+  return clock();
+}
+
+/**
+ * Старт хода без ожидания: твины заводятся, но функция сразу возвращает
+ * управление — дальше кадры качаются по одному через `step`. Так сравнивают
+ * фазы с эталонной записью кадр в кадр.
+ */
+export function kick(a: Pos, b: Pos): Record<string, unknown> {
+  const sc = H.sc;
+  if (!sc) return { fail: "no scene" };
+  reset();
+  void sc.attemptSwap(a, b);
+  return { started: `${a.r},${a.c}>${b.r},${b.c}`, ...clock() };
 }
 
 /**

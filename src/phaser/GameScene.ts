@@ -56,16 +56,16 @@ const FRAME_IN = 4;
  * спецфишка) относятся к одному удару и делят этот бюджет: если ждать каждое
  * целиком, совпадение рядом с четырьмя льдинками держит дыру пустой секунду.
  */
-const PHASE_WAIT = 240 * FX_SLOW;
+const PHASE_WAIT = 240;
 
 /** Фитиль матча: шаг между клетками одного совпадения, мс. */
-const FUSE_STEP = 34 * FX_SLOW;
+const FUSE_STEP = 34;
 
 /** Пауза между отдельными совпадениями витка: два взрыва не сливаются в один. */
-const FUSE_GAP = 60 * FX_SLOW;
+const FUSE_GAP = 60;
 
 /** Потолок фитиля витка: длиннее — сжимается пропорционально, очередь остаётся. */
-const FUSE_CAP = 340 * FX_SLOW;
+const FUSE_CAP = 340;
 
 /** Одно совпадение (или блокер) внутри фитиля витка. */
 interface FuseGroup {
@@ -1074,9 +1074,17 @@ export class GameScene extends Phaser.Scene {
         }
         const span = rawLast + FUSE_STEP;
         const scale = span > FUSE_CAP ? FUSE_CAP / span : 1;
+        const colTail = new Map<number, number>();
         groups.forEach((grp, gi) => {
           const start = Math.round(starts[gi] * scale);
-          if (!grp.defer) grp.entries.forEach((en, k) => en.fire(start + Math.round(k * FUSE_STEP * scale)));
+          grp.entries.forEach((en, k) => {
+            const at = start + Math.round(k * FUSE_STEP * scale);
+            // Хвост считается по колонке, а не по всему залпу: столбец, которого
+            // каскад не коснулся, не обязан ждать соседний — в эталоне падения
+            // идут паровозом по своей колонке, а не общим пакетом.
+            colTail.set(en.pos.c, Math.max(colTail.get(en.pos.c) ?? 0, at));
+            if (!grp.defer) en.fire(at);
+          });
           const [rx, ry] = this.centroid(grp.entries.map((en) => en.pos));
           // Совпадение у края поля утянуло бы счёт за рамку: всплывает внутри доски.
           const px = Math.min(this.originX + this.run.board.cols * this.cell - 34, Math.max(this.originX + 34, rx));
@@ -1088,17 +1096,24 @@ export class GameScene extends Phaser.Scene {
         });
         const tail = Math.round((span - FUSE_STEP) * scale);
         // Колонки заняты фитилём: следующий виток и проявление карманов ждут
-        // его хвост плюс две трети догорающего взрыва (взрыв идёт 180·FX_SLOW),
+        // хвост вспышек в СВОЕЙ колонке плюс половину догорающего взрыва,
         // иначе падения ложатся на ещё лопающиеся клетки.
-        const until = this.tweenClock() + tail + 360;
-        for (const c of cols) this.colSettle.set(c, Math.max(this.colSettle.get(c) ?? 0, until));
-        // Полное догорание: последняя клетка фитиля вспыхивает в `tail`, а её
-        // исчезновение (tileVanish) идёт ещё VANISH_MS. Падения в эти колонки
-        // стартуют не раньше — иначе новая фишка садится поверх ещё гаснущей.
-        const burnt = this.tweenClock() + tail + VANISH_MS;
-        for (const c of cols) this.colBurnt.set(c, Math.max(this.colBurnt.get(c) ?? 0, burnt));
+        const now = this.tweenClock();
+        for (const [c, at] of colTail) {
+          const until = now + at + Math.round(VANISH_MS * 0.45);
+          this.colSettle.set(c, Math.max(this.colSettle.get(c) ?? 0, until));
+          // Догорание урезано до 0,3 × VANISH_MS и подкреплено глубиной: гаснущий
+          // спрайт опущен под поле (clearSprite), поэтому приземлившейся фишке
+          // не нужно ждать полного исчезновения соседа, чтобы сесть поверх него.
+          const burnt = now + at + Math.round(VANISH_MS * 0.3);
+          this.colBurnt.set(c, Math.max(this.colBurnt.get(c) ?? 0, burnt));
+        }
         this.phaseWait += tail;
-        await this.beat(140 * tempo);
+        // Шаг после залпа — свой, не FX_SLOW: это ритм диспетчера, а не
+        // длительность эффекта. Пока колонки сами считают, когда им сесть
+        // (colSettle/colBurnt по колонкам), длинная общая пауза только делала
+        // каскад пакетом: 450…1050 мс неподвижного поля на замеренном ходе.
+        await this.beat(60 * tempo);
         continue;
       }
       switch (e.t) {
@@ -1134,12 +1149,12 @@ export class GameScene extends Phaser.Scene {
             : e.special === "super" ? 0xff5fa2
             : 0x7ad4ff;
           this.time.delayedCall(160, () => ring(this, ...this.xy(e.pos), born, this.cell * 1.5, 400));
-          await this.beat(150 * FX_SLOW);
+          await this.beat(150);
           break;
         }
         case "specialFire":
           this.fireFx(e);
-          await this.beat(200 * tempo * FX_SLOW);
+          await this.beat(200 * tempo);
           break;
         case "slimeSpread":
           this.refreshCell(e.pos);
@@ -1183,7 +1198,7 @@ export class GameScene extends Phaser.Scene {
           // Предмет ушёл за нижний край: доезжает до кромки поля и гаснет, а не
           // схлопывается на клетке — иначе «вынес» читается как «разбился».
           this.deliveryFx(e);
-          await this.beat(180 * FX_SLOW);
+          await this.beat(180);
           break;
         }
         case "score":
@@ -1198,7 +1213,7 @@ export class GameScene extends Phaser.Scene {
           // И очередь вылета: счётчик на весь ход поднимал вторую волну на
           // десятки рядов выше поля, и она летела сквозь уже стоящие фишки.
           this.spawnOrder.clear();
-          await this.delay((e.level >= 2 ? 120 : 40) * FX_SLOW);
+          await this.delay(e.level >= 2 ? 110 : 0);
           break;
         case "booster":
           this.boosterFx(e.kind, e.pos);
@@ -1222,11 +1237,11 @@ export class GameScene extends Phaser.Scene {
     // Ход закрыт, только когда колонки сели: последнее падение никто не ждал, и
     // следующий свап стартовал поверх долетающих фишек — дуга размена въезжала
     // в чужую колонку (0.39 наложения на 21-м уровне, ход 4,1>4,2). Хвост длиннее
-    // трети секунды доигрывает уже на ходу: пауза перед следующим ходом читается
-    // как тормоз сильнее, чем долетевшая на глазу фишка.
+    // четверти секунды доигрывает уже на ходу: пауза перед следующим ходом
+    // читается как тормоз сильнее, чем долетевшая на глазу фишка.
     let rest = 0;
     for (const c of this.colSettle.keys()) rest = Math.max(rest, this.waitCol(c));
-    await this.delay(Math.max(60, Math.min(360, rest)));
+    await this.delay(Math.max(60, Math.min(240, rest)));
   }
 
   private xy(pos: Pos): [number, number] {
@@ -1260,10 +1275,11 @@ export class GameScene extends Phaser.Scene {
     const pa = this.center(a);
     const pb = this.center(b);
     const jobs: Promise<void>[] = [];
-    // На время размена обе фишки выше поля: там, где траектории всё же
-    // сходятся, одна проходит поверх, а не сливается с соседом.
-    sa?.setDepth(16);
-    sb?.setDepth(16);
+    // Ведомая пальцем фишка (a — та, с которой начали мазу) идёт НАД второй,
+    // как в эталоне: на пересечении траекторий видно, какую клетку тащат.
+    // Прежние одинаковые 16/16 давали лотерею по порядку создания спрайтов.
+    sa?.setDepth(17);
+    sb?.setDepth(13);
     const land = (sprite: Phaser.GameObjects.Image | undefined): void => {
       sprite?.setDepth(10);
     };
@@ -1371,11 +1387,19 @@ export class GameScene extends Phaser.Scene {
       this.dropGlow(id);
     }
     const burst = (): void => {
-      if (sprite) tileVanish(this, sprite, kind, cascade);
       // Персональный взрыв под вид фишки; без вида (сгоревшая спецфишка,
       // ингредиент) — прежний универсальный pop.
-      if (kind) burstFor(this, kind, x, y, this.cell);
-      else pop(this, x, y, color, this.cell);
+      const boom = (): void => {
+        if (kind) burstFor(this, kind, x, y, this.cell);
+        else pop(this, x, y, color, this.cell);
+      };
+      if (sprite) {
+        // Гаснущая фишка уходит ПОД поле: в эталоне упавшая плитка садится на
+        // ещё растворяющийся кадр, а не висит над ним в ожидании конца анимации.
+        // Тем же оправдано и урезанное ожидание догорания в colBurnt (0,4 срока).
+        sprite.setDepth(9);
+        tileVanish(this, sprite, kind, cascade, boom);
+      } else boom();
     };
     if (fx > 0) this.time.delayedCall(fx, burst);
     else burst();
@@ -1395,13 +1419,30 @@ export class GameScene extends Phaser.Scene {
     if (sprite) {
       this.trackFlight(to.c, ms);
       const glow = this.glows.get(id);
-      void this.tweenTo(sprite, target, ms, "Quad.easeIn");
+      const cells = Math.abs(target.y - sprite.y) / this.cell;
+      void this.tweenTo(sprite, target, ms, "Quad.easeIn").then(() => this.settleLand(sprite, cells));
       if (glow) this.tweens.add({ targets: glow, x: target.x, y: target.y, duration: ms, ease: "Quad.easeIn" });
     }
     // Лёд, замок и пузырь сидят на фишке и уезжают вместе с ней; без переноса
     // спрайт блокера остаётся на старом кадре и после сверки телепортируется.
     this.moveOverlay(this.blockers, kFrom, kTo, target, ms);
     this.moveOverlay(this.marks, kFrom, kTo, target, ms);
+  }
+
+  /**
+   * Посадка после падения: на длинном пути фишка коротко плющится о клетку.
+   * Покадровая разметка эталона даёт после прилёта заметный сплюс ~60 мс и
+   * доводку ~110 мс; без них паровоз колонки дочитывается до последней клетки
+   * как телепорт. Амплитуда ограничена 0,1: TILE_SCALE оставляет 5 % запаса на
+   * сторону, больше — и соседние плитки начинают перекрываться.
+   */
+  private settleLand(sprite: Phaser.GameObjects.Image, cells: number): void {
+    if (!sprite.active || cells < 2) return;
+    const w = sprite.displayWidth;
+    const h = sprite.displayHeight;
+    const k = Math.min(0.1, 0.05 + cells * 0.012);
+    this.tweens.add({ targets: sprite, displayWidth: w * (1 + k), displayHeight: h * (1 - k), duration: 60, ease: "Sine.easeOut" });
+    this.tweens.add({ targets: sprite, displayWidth: w, displayHeight: h, duration: 110, delay: 60, ease: "Back.easeOut" });
   }
 
   private moveOverlay(map: Map<number, Phaser.GameObjects.Image>, from: number, to: number, target: { x: number; y: number }, ms: number): void {

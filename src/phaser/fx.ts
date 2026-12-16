@@ -254,8 +254,8 @@ export function buildFxAnims(scene: Phaser.Scene): void {
     if (scene.anims.exists(key)) return;
     scene.anims.create({ key, frames: scene.anims.generateFrameNumbers(sheet, { start: 0, end: n - 1 }), duration: ms });
   };
-  def("fx-pop", FX_POP, POP_N, 260 * FX_SLOW);
-  def("fx-blast", FX_BLAST, BLAST_N, 340 * FX_SLOW);
+  def("fx-pop", FX_POP, POP_N, 180 * FX_SLOW);
+  def("fx-blast", FX_BLAST, BLAST_N, 240 * FX_SLOW);
 }
 
 /** Без сцены и Phaser: только накрасить канвасы в модульный кеш (прогрев на карте). */
@@ -267,12 +267,13 @@ export function prewarmFxTextures(): void {
 type T = Phaser.Scene;
 
 /**
- * Эффекты матча и комбо замедлены вдвое против скоростного минимума: взрывы
- * успевали промелькнуть за один кадр, и было не разобрать, где что сработало.
- * Тройное замедление читалось как лаги FPS — на замере 2× остаётся читаемым и
- * уходит вязкость. Движение (падения, свапы) не замедляется — только эффекты.
+ * Темп эффектов. Покадровая разметка эталонной записи (Candy Crush, 1220×2712,
+ * ~88 к/с) даёт: гашение фишки ≈240 мс, вспышка кольца ≈200 мс, осколки
+ * 300…500 мс. Прежнее 2× поднимало гашение до 360 мс, а вместе с ним и все
+ * ожидания диспетчера — ход на 21-м уровне содержал ~900 мс неподвижного поля.
+ * 1,5 — компромисс: эффекты ещё читаются на телефоне, но поле не висит.
  */
-export const FX_SLOW = 2;
+export const FX_SLOW = 1.5;
 
 function tinted(scene: T, texture: string, x: number, y: number, color: number, size: number): Phaser.GameObjects.Image {
   const img = scene.add.image(x, y, texture).setTint(color).setBlendMode(Phaser.BlendModes.ADD);
@@ -319,7 +320,7 @@ export function sparks(scene: T, x: number, y: number, color: number, count: num
       y: y + Math.sin(a) * reach * (1.1 + Math.random()) + reach * 0.5,
       angle: 220 * (i % 2 ? 1 : -1),
       alpha: 0,
-      duration: (340 + Math.random() * 220) * FX_SLOW,
+      duration: (200 + Math.random() * 140) * FX_SLOW,
       ease: "Cubic.easeOut",
       onComplete: () => s.destroy(),
     });
@@ -343,7 +344,7 @@ function droplets(scene: T, x: number, y: number, color: number, count: number, 
       x: x + Math.cos(a) * cell * (0.8 + Math.random() * 0.6),
       y: y + Math.sin(a) * cell * (0.9 + Math.random() * 0.5) + cell * 0.7,
       alpha: 0,
-      duration: (360 + Math.random() * 180) * FX_SLOW,
+      duration: (230 + Math.random() * 120) * FX_SLOW,
       ease: "Quad.easeIn",
       onComplete: () => d.destroy(),
     });
@@ -361,7 +362,7 @@ function confetti(scene: T, x: number, y: number, color: number, glow: number, c
       y: y - cell * (0.7 + Math.random() * 0.7),
       angle: c.angle + (Math.random() * 360 - 180),
       alpha: 0,
-      duration: (420 + Math.random() * 240) * FX_SLOW,
+      duration: (250 + Math.random() * 140) * FX_SLOW,
       ease: "Cubic.easeOut",
       onComplete: () => c.destroy(),
     });
@@ -379,7 +380,7 @@ function shatter(scene: T, x: number, y: number, glow: number, count: number, ce
       y: y + Math.sin(a) * cell * (1.0 + Math.random() * 0.5) + cell * 0.3,
       angle: s.angle + (i % 2 ? 320 : -320),
       alpha: 0,
-      duration: (340 + Math.random() * 200) * FX_SLOW,
+      duration: (210 + Math.random() * 130) * FX_SLOW,
       ease: "Cubic.easeOut",
       onComplete: () => s.destroy(),
     });
@@ -397,7 +398,7 @@ function bubbles(scene: T, x: number, y: number, color: number, glow: number, co
       y: y - cell * (0.6 + Math.random() * 0.7),
       scale: b.scale * 1.4,
       alpha: 0,
-      duration: (420 + Math.random() * 260) * FX_SLOW,
+      duration: (260 + Math.random() * 150) * FX_SLOW,
       ease: "Sine.easeOut",
       onComplete: () => b.destroy(),
     });
@@ -417,7 +418,7 @@ function stardust(scene: T, x: number, y: number, color: number, glow: number, c
       angle: s.angle + 220,
       scale: s.scale * 0.3,
       alpha: 0,
-      duration: (380 + Math.random() * 220) * FX_SLOW,
+      duration: (230 + Math.random() * 140) * FX_SLOW,
       ease: "Cubic.easeOut",
       onComplete: () => s.destroy(),
     });
@@ -436,7 +437,7 @@ function petals(scene: T, x: number, y: number, color: number, glow: number, cou
       y: y + cell * (0.8 + Math.random() * 0.6),
       angle: p.angle + (Math.random() * 540 - 270),
       alpha: 0,
-      duration: (520 + Math.random() * 300) * FX_SLOW,
+      duration: (300 + Math.random() * 180) * FX_SLOW,
       ease: "Sine.easeInOut",
       onComplete: () => p.destroy(),
     });
@@ -483,23 +484,41 @@ export function burstFor(scene: T, kind: TileKind, x: number, y: number, cell: n
 
 /**
  * Сколько догорает самое долгое исчезновение (роза, 1,1 × 180·FX_SLOW).
- * Падения и влёт в колонку стартуют не раньше, чем спрайты в ней догорели:
- * иначе приземлившаяся фишка накрывает ещё играющуюся анимацию, и матч
- * взрывается «под фишками».
+ * Диспетчер ждёт его не целиком: гаснущий спрайт опущен под поле (depth 9),
+ * поэтому падение стартует на 0,3 срока и садится на ещё растворяющийся кадр,
+ * как в эталоне. Полных VANISH_MS ждут только проявления в карманах (0,45).
  */
 export const VANISH_MS = Math.round(180 * FX_SLOW * 1.1);
+
+/**
+ * Первая фаза гашения обычной фишки — вжатие в шар. По покадровой разметке
+ * эталона гашение не начинается с вспышки: сначала ~90 мс сжатия, и только на
+ * её конце разлетаются осколки. Без паузы матч выглядит щелчком, а не взрывом.
+ */
+export const VANISH_IMPLODE_MS = 90;
 
 /**
  * Характерное исчезновение самого спрайта: яблоко плющится и выплёскивается,
  * корона торжественно всплывает, зеркало колется с резким ростом, ключ
  * переворачивается, зелье всплескивает вверх, палочка кувыркается, роза
  * осыпается вниз. Уничтожает спрайт по завершении.
+ *
+ * `onPop` — момент, когда фишка реально лопнула: у обычной он наступает после
+ * вжатия, у остальных сразу. Отсчёт ведётся твином, а не this.time: часы
+ * таймеров и часы твинов расходятся, и частицы уходят в другую тактовку.
  */
-export function tileVanish(scene: T, sprite: Phaser.GameObjects.Image, kind: TileKind | null, cascade: number): void {
+export function tileVanish(
+  scene: T,
+  sprite: Phaser.GameObjects.Image,
+  kind: TileKind | null,
+  cascade: number,
+  onPop?: () => void,
+): void {
   const grow = 1.45 + Math.min(0.4, cascade * 0.05);
   const dur = 180 * FX_SLOW;
   const s = sprite.scale;
   const done = (): void => sprite.destroy();
+  if (kind) onPop?.();
   switch (kind) {
     case "apple":
       scene.tweens.add({ targets: sprite, scaleX: s * 1.35, scaleY: s * 0.55, alpha: 0, duration: dur, ease: "Quad.easeOut", onComplete: done });
@@ -523,11 +542,21 @@ export function tileVanish(scene: T, sprite: Phaser.GameObjects.Image, kind: Til
       scene.tweens.add({ targets: sprite, angle: -40, scale: s * 1.1, y: sprite.y + sprite.displayHeight * 0.25, alpha: 0, duration: dur * 1.1, ease: "Sine.easeIn", onComplete: done });
       break;
     default:
-      scene.tweens.add({ targets: sprite, scale: s * grow, alpha: 0, angle: 25, duration: dur, ease: "Back.easeIn", onComplete: done });
+      scene.tweens.add({
+        targets: sprite,
+        scale: s * 0.62,
+        duration: VANISH_IMPLODE_MS,
+        ease: "Quad.easeIn",
+        onComplete: () => {
+          if (!sprite.active) return;
+          onPop?.();
+          scene.tweens.add({ targets: sprite, scale: s * grow, alpha: 0, angle: 25, duration: dur - VANISH_IMPLODE_MS, ease: "Back.easeIn", onComplete: done });
+        },
+      });
   }
 }
 
-export function ring(scene: T, x: number, y: number, color: number, radius: number, duration = 420): void {
+export function ring(scene: T, x: number, y: number, color: number, radius: number, duration = 240): void {
   const r = tinted(scene, FX.ring, x, y, color, radius * 2);
   r.setBlendMode(Phaser.BlendModes.SCREEN);
   scene.tweens.add({
