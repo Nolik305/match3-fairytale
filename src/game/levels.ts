@@ -78,6 +78,28 @@ function every(cells: Cells, step: number): Cells {
   return cells.filter((_, i) => i % step === 0);
 }
 
+/** Четыре угла поля: там обычно стоит камень, и замок поверх камня не вешают. */
+function corners(rows: number, cols: number): Cells {
+  return [
+    [0, 0],
+    [0, cols - 1],
+    [rows - 1, 0],
+    [rows - 1, cols - 1],
+  ];
+}
+
+/**
+ * Убрать занятые клетки из списка. Клетка-заглушка (камень, ящик, цепи) фишки не
+ * несёт, поэтому замок, лёд или слизь поверх неё бессмысленны: сломав такой
+ * «замок», игрок оставляет дыру, которую нечем заполнить. Раньше такие пересечения
+ * молча теряли блокера — последний перезаписывал первый, — и камень с замком на
+ * одной клетке давал незыблемую пустоту.
+ */
+function without(cells: Cells, banned: Cells): Cells {
+  const set = new Set(banned.map(([r, c]) => `${r}:${c}`));
+  return cells.filter(([r, c]) => !set.has(`${r}:${c}`));
+}
+
 /**
  * Целые ряды заморозки. Шахматка для замораживающих блокеров не годится: свободные
  * клетки остаются только по диагонали, а своп требует соседства — поле без единого
@@ -170,7 +192,10 @@ export const LEVELS: LevelDef[] = [
   make(8, 1, "Королева сада", {
     rows: 9, cols: 9, moves: 28, kinds: GARDEN,
     objectives: [{ type: "collect", kind: "apple", count: 46 }, { type: "collect", kind: "rose", count: 46 }],
-    blockers: [blocker("lock", frame(9, 9).filter((_, i) => i % 3 === 0)), blocker("ice", bands(9, 9, [2, 4, 6]), 1)],
+    blockers: [
+      blocker("lock", without(frame(9, 9).filter((_, i) => i % 3 === 0), bands(9, 9, [2, 4, 6]))),
+      blocker("ice", bands(9, 9, [2, 4, 6]), 1),
+    ],
   }),
 
   // ── Глава 2. Башня принцесс ───────────────────────────────────────────────
@@ -291,7 +316,7 @@ export const LEVELS: LevelDef[] = [
   make(29, 4, "Клетка героя", {
     rows: 11, cols: 9, moves: 34, kinds: CAVE,
     objectives: [{ type: "blocker", kind: "lock", count: 16 }],
-    blockers: [blocker("lock", every(checker(11, 9, 1), 2)), blocker("chains", [[5, 4]], 1)],
+    blockers: [blocker("lock", without(every(checker(11, 9, 1), 2), [[5, 4]])), blocker("chains", [[5, 4]], 1)],
   }),
   make(30, 4, "Драконий зев", {
     rows: 11, cols: 11, moves: 34, kinds: CAVE,
@@ -380,9 +405,9 @@ export const LEVELS: LevelDef[] = [
     ],
     ingredientCells: [[0, 3], [0, 8]],
     blockers: [
-      blocker("slime", diamond(11, 11, 3), 1),
+      blocker("slime", without(diamond(11, 11, 3), [[5, 5]]), 1),
       blocker("stone", [[0, 0], [0, 10], [10, 0], [10, 10], [5, 5]], 1),
-      blocker("lock", frame(11, 11).filter(([, c], i) => i % 4 === 0 && c !== 3 && c !== 8)),
+      blocker("lock", without(frame(11, 11).filter(([, c], i) => i % 4 === 0 && c !== 3 && c !== 8), corners(11, 11))),
     ],
     slime: { perMove: 2 },
     hint: "Финал главы: три цели сразу. Комбинуй призму с бомбой.",
@@ -414,7 +439,7 @@ export const LEVELS: LevelDef[] = [
   make(45, 1, "Ключи от оранжереи", {
     rows: 9, cols: 9, moves: 30, kinds: GARDEN,
     objectives: [{ type: "collect", kind: "key", count: 38 }, { type: "blocker", kind: "lock", count: 12 }],
-    blockers: [blocker("lock", every(checker(9, 9, 0), 2)), blocker("ice", bands(9, 9, [4]), 1)],
+    blockers: [blocker("lock", without(every(checker(9, 9, 0), 2), bands(9, 9, [4]))), blocker("ice", bands(9, 9, [4]), 1)],
   }),
   make(46, 1, "Живая изгородь", {
     rows: 10, cols: 9, moves: 30, kinds: GARDEN,
@@ -429,7 +454,7 @@ export const LEVELS: LevelDef[] = [
       { type: "blocker", kind: "lock", count: 10 },
     ],
     blockers: [
-      blocker("lock", frame(10, 10).filter((_, i) => i % 3 === 0)),
+      blocker("lock", without(frame(10, 10).filter((_, i) => i % 3 === 0), bands(10, 10, [3, 6]))),
       blocker("ice", bands(10, 10, [3, 6]), 1),
     ],
     hint: "Финал сада: три цели. Ракеты чистят ряд, бомбы — площадь.",
@@ -450,7 +475,7 @@ export const LEVELS: LevelDef[] = [
     rows: 9, cols: 9, moves: 30, kinds: TOWER,
     objectives: [{ type: "blocker", kind: "lock", count: 18 }, { type: "blocker", kind: "crate", count: 7 }],
     blockers: [
-      blocker("lock", every(checker(9, 9, 1), 2)),
+      blocker("lock", without(every(checker(9, 9, 1), 2), rect(3, 3, 5, 5))),
       blocker("crate", rect(3, 3, 5, 5), 2),
     ],
   }),
@@ -514,7 +539,11 @@ export const LEVELS: LevelDef[] = [
     rows: 10, cols: 10, moves: 34, kinds: FOREST,
     objectives: [{ type: "blocker", kind: "crate", count: 16 }, { type: "blocker", kind: "chains", count: 3 }],
     blockers: [
-      blocker("crate", checker(10, 10, 0).slice(0, 28), 2),
+      blocker(
+        "crate",
+        without(checker(10, 10, 0).slice(0, 28), columns(10, 10, [4, 5]).filter((_, i) => i % 3 === 0)),
+        2,
+      ),
       blocker("chains", columns(10, 10, [4, 5]).filter((_, i) => i % 3 === 0), 1),
     ],
   }),
@@ -657,8 +686,8 @@ export const LEVELS: LevelDef[] = [
     ],
     ingredientCells: [[0, 3], [0, 7]],
     blockers: [
-      blocker("slime", diamond(12, 11, 3), 1),
-      blocker("lock", frame(12, 11).filter(([, c], i) => i % 4 === 0 && c !== 3 && c !== 7)),
+      blocker("slime", without(diamond(12, 11, 3), [[6, 5]]), 1),
+      blocker("lock", without(frame(12, 11).filter(([, c], i) => i % 4 === 0 && c !== 3 && c !== 7), corners(12, 11))),
       blocker("stone", [[0, 0], [0, 10], [11, 0], [11, 10], [6, 5]], 1),
     ],
     slime: { perMove: 2 },

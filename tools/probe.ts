@@ -20,7 +20,7 @@ import { SPECIAL_TEXTURES, TILES } from "../src/game/constants";
 import { BootScene } from "../src/phaser/BootScene";
 import { GameScene } from "../src/phaser/GameScene";
 import type { ResumeSnapshot } from "../src/game/resume";
-import type { Cell, Pos, RunState, SpecialKind } from "../src/game/types";
+import type { Cell, GameEvent, Pos, RunState, SpecialKind } from "../src/game/types";
 
 /** Приватные поля сцены, которые нужны рулю: только чтение плюс вход в свап. */
 interface BoardScene {
@@ -158,6 +158,7 @@ function pump(n: number): void {
     g.loop.step(H.vt);
     H.frames++;
     if (H.rec) sample();
+    snapshot();
   }
 }
 
@@ -646,6 +647,314 @@ export async function resumeTest(levelId = 5, seed = 9, moves = 3): Promise<unkn
   return { levelId, seed, inputs: snap.inputs.length, same: diffs.length === 0, diffs: diffs.slice(0, 6), replayedInputs: scB.inputs.length };
 }
 
+/**
+ * Гравитация на живом движке: события проигрываются на теневой доске, поэтому
+ * «над влётом уже стоит обычная фишка» видно в момент события, а не по финалу
+ * хода. Если над spawn есть живая фишка — дыра обязана была закрыться падением.
+ */
+interface Shadow {
+  id: number;
+  kind: string | null;
+  special: string | null;
+  blocker: string | null;
+  immutable: boolean;
+  known: boolean;
+}
+
+export function gravityReport(levelId: number, seed = 7, moves = 12): Record<string, unknown> {
+  const level = getLevel(levelId);
+  if (!level) return { fail: `no level ${levelId}` };
+  const run = createRun(level, { seed });
+  const cols = run.board.cols;
+  const shadow: (Shadow | null)[] = run.board.cells.map((c) =>
+    c ? { id: c.id, kind: c.kind ?? null, special: c.special ?? null, blocker: c.blocker?.kind ?? null, immutable: c.immutable, known: true } : null,
+  );
+  const illegal: string[] = [];
+  const silent: string[] = [];
+  const pockets: Record<string, number> = {};
+  let spawns = 0;
+  let falls = 0;
+  let played = 0;
+  let shuffles = 0;
+  let shuffleEvents = 0;
+  const key = (r: number, c: number) => r * cols + c;
+  for (let k = 0; k < moves; k++) {
+    if (run.status !== "playing") break;
+    const pair = hint(run);
+    if (!pair) break;
+    played++;
+    swap(run, pair[0], pair[1]);
+    for (const e of run.events) {
+      if (e.t === "swap" || e.t === "swapBack") {
+        const a = key(e.a.r, e.a.c);
+        const b = key(e.b.r, e.b.c);
+        const t = shadow[a];
+        shadow[a] = shadow[b];
+        shadow[b] = t;
+      } else if (e.t === "clear") {
+        for (const c of e.cells) shadow[key(c.pos.r, c.pos.c)] = null;
+      } else if (e.t === "blocker") {
+        const i = key(e.pos.r, e.pos.c);
+        const cell = shadow[i];
+        if (cell && e.destroyed && (e.kind === "crate" || e.kind === "chains")) shadow[i] = null;
+        else if (cell && e.destroyed) cell.blocker = null;
+        else if (cell) cell.blocker = e.kind;
+      } else if (e.t === "specialCreated") {
+        const i = key(e.pos.r, e.pos.c);
+        const cell = shadow[i] ?? { id: -i, kind: null, special: null, blocker: null, immutable: false, known: false };
+        cell.special = e.special;
+        cell.blocker = null;
+        cell.kind = null;
+        cell.known = false;
+        shadow[i] = cell;
+      } else if (e.t === "slimeSpread") {
+        const cell = shadow[key(e.pos.r, e.pos.c)];
+        if (cell) cell.blocker = "slime";
+      } else if (e.t === "shuffle") {
+        // Тупик больше не молчит: у перестановки есть событие, и тени обязаны
+        // следовать за полем. Без этой ветки перетасовка читалась бы как
+        // «молчаливая смена вида» — тот самый баг, который чинили.
+        for (const p of e.cells) {
+          const i = key(p.r, p.c);
+          const cell = shadow[i];
+          const real = run.board.cells[i];
+          if (cell && real) cell.kind = real.kind;
+          shuffles++;
+        }
+        shuffleEvents++;
+      } else if (e.t === "fall") {
+        const from = key(e.from.r, e.from.c);
+        const to = key(e.to.r, e.to.c);
+        shadow[to] = shadow[from];
+        shadow[from] = null;
+        falls++;
+      } else if (e.t === "spawn") {
+        const i = key(e.to.r, e.to.c);
+        const had = shadow[i];
+        // Пометка ингредиента: фишка уже стоит на своей клетке, влёта нет.
+        if (had && had.id === e.id) continue;
+        spawns++;
+        let above = "край поля";
+        for (let r = e.to.r - 1; r >= 0; r--) {
+          const cell = shadow[key(r, e.to.c)];
+          if (!cell) continue;
+          above = cell.immutable ? "immutable" : cell.blocker ? `blocker:${cell.blocker}` : cell.kind ? "tile" : "cell:" + cell.id;
+          break;
+        }
+        if (above === "tile") illegal.push(`${e.to.r},${e.to.c} над обычной фишкой`);
+        else pockets[above] = (pockets[above] ?? 0) + 1;
+        shadow[i] = { id: e.id, kind: null, special: null, blocker: null, immutable: false, known: false };
+      }
+    }
+    // Молчаливая смена вида: перетасовка/доводка поля не эмитят ни одного
+    // события, и сцена правит текстуры только финальной сверкой в конце хода.
+    const byId = new Map<number, Shadow>();
+    for (const cell of shadow) if (cell && cell.known && cell.kind) byId.set(cell.id, cell);
+    for (let i = 0; i < run.board.cells.length; i++) {
+      const real = run.board.cells[i];
+      if (!real?.kind) continue;
+      const s = byId.get(real.id);
+      if (s && s.kind !== real.kind) silent.push(`${Math.floor(i / cols)},${i % cols}#${real.id} ${s.kind}→${real.kind}`);
+    }
+    run.events = [];
+  }
+  return { levelId, seed, moves: played, falls, spawns, shuffles, shuffleEvents, illegalCount: illegal.length, illegal: illegal.slice(0, 8), silentCount: silent.length, silent: silent.slice(0, 8), pockets };
+}
+
+interface Snap {
+  clk: number;
+  id: (number | undefined)[];
+  vis: (string | null)[];
+}
+
+interface Call {
+  clk: number;
+  kind: string;
+  detail: string;
+}
+
+const REC = { on: false, snaps: [] as Snap[], calls: [] as Call[] };
+
+/** Кадровый слепок: чем «занята» каждая клетка по картированию сцены и по текстуре. */
+function snapshot(): void {
+  const sc = H.sc;
+  if (!sc || !REC.on) return;
+  const board = sc.run.board;
+  const n = board.cells.length;
+  const id: (number | undefined)[] = new Array(n);
+  const vis: (string | null)[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const mapped = sc.at.get(i);
+    id[i] = mapped;
+    const sprite = mapped === undefined ? undefined : sc.tiles.get(mapped);
+    vis[i] = sprite && sprite.active ? visName(sprite) : null;
+  }
+  REC.snaps.push({ clk: Math.round(sc.tweenClock()), id, vis });
+}
+
+/** Пишем вызовы сцены, чтобы по ним отличить «движок так сказал» от «сцена сама поменяла». */
+function instrument(): void {
+  const sc = H.sc as unknown as Record<string, (...a: unknown[]) => unknown>;
+  if (!sc) return;
+  const wrap = (name: string, fmt: (a: unknown[]) => string): void => {
+    const orig = sc[name].bind(sc);
+    sc[name] = (...a: unknown[]) => {
+      const s = H.sc as BoardScene;
+      REC.calls.push({ clk: Math.round(s.tweenClock()), kind: name, detail: fmt(a) });
+      return orig(...a);
+    };
+  };
+  const pos = (p: Pos) => `${p.r},${p.c}`;
+  wrap("clearSprite", (a) => pos(a[0] as Pos));
+  wrap("moveSprite", (a) => `${pos(a[0] as Pos)}>${pos(a[1] as Pos)}#${a[2]}`);
+  wrap("spawnSprite", (a) => `${pos(a[0] as Pos)}#${a[1]}`);
+  wrap("refreshCell", (a) => pos(a[0] as Pos));
+  wrap("syncBoard", () => "полная сверка");
+}
+
+/**
+ * Флипы вида на стоящей фишке: id тот же, картинка другая. `why` говорит, каким
+ * вызовом сцены это объяснено; «нет вызова сцены» — сама board поменялась молча.
+ */
+function flips(): Record<string, unknown>[] {
+  const sc = H.sc;
+  if (!sc) return [];
+  const board = sc.run.board;
+  const out: Record<string, unknown>[] = [];
+  const syncs = REC.calls.filter((c) => c.kind === "syncBoard").map((c) => c.clk);
+  const cellCall = new Map<string, string>();
+  for (const c of REC.calls) {
+    if (c.kind === "syncBoard") continue;
+    const head = c.detail.split("#")[0].split(">")[0];
+    if (!cellCall.has(head)) cellCall.set(head, c.kind);
+  }
+  for (let f = 1; f < REC.snaps.length; f++) {
+    const a = REC.snaps[f - 1];
+    const b = REC.snaps[f];
+    for (let i = 0; i < b.vis.length; i++) {
+      if (a.id[i] !== b.id[i]) continue;
+      if (!a.vis[i] || !b.vis[i] || a.vis[i] === b.vis[i]) continue;
+      const cell = board.cells[i];
+      const head = `${Math.floor(i / board.cols)},${i % board.cols}`;
+      const lastSync = syncs.filter((s) => s <= b.clk).pop() ?? -1;
+      out.push({
+        clk: b.clk,
+        pos: head,
+        from: a.vis[i],
+        to: b.vis[i],
+        board: cell ? expectedFrame(cell) : null,
+        why: cellCall.get(head) ?? (lastSync >= b.clk - 40 ? "syncBoard@" + lastSync : "нет вызова сцены"),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Молчаливая перекраска: id тот же, вид другой, и за ход движок не тронул её
+ * клетку ни одним событием. Так выглядит тупиковая перетасовка — она правит
+ * board напрямую, а сцена показывает результат только финальной сверкой.
+ */
+function silentRecolor(pre: Map<number, string>, events: GameEvent[]): Record<string, unknown>[] {
+  const sc = H.sc;
+  if (!sc) return [];
+  const board = sc.run.board;
+  const touched = new Set<string>();
+  for (const e of events) {
+    if (e.t === "clear") for (const c of e.cells) touched.add(`${c.pos.r},${c.pos.c}`);
+    else if ("pos" in e) touched.add(`${(e as { pos: Pos }).pos.r},${(e as { pos: Pos }).pos.c}`);
+    else if (e.t === "fall") touched.add(`${e.to.r},${e.to.c}`).add(`${e.from.r},${e.from.c}`);
+    else if (e.t === "spawn") touched.add(`${e.to.r},${e.to.c}`);
+    else if (e.t === "swap" || e.t === "swapBack" || e.t === "invalidSwap") touched.add(`${e.a.r},${e.a.c}`).add(`${e.b.r},${e.b.c}`);
+    else if (e.t === "shuffle") for (const p of e.cells) touched.add(`${p.r},${p.c}`);
+  }
+  const out: Record<string, unknown>[] = [];
+  for (let i = 0; i < board.cells.length; i++) {
+    const cell = board.cells[i];
+    if (!cell?.kind) continue;
+    const was = pre.get(cell.id);
+    if (was === undefined || was === cell.kind) continue;
+    const head = `${Math.floor(i / board.cols)},${i % board.cols}`;
+    if (touched.has(head)) continue;
+    out.push({ pos: head, id: cell.id, from: was, to: cell.kind });
+  }
+  return out;
+}
+
+/** Один ход с полной записью кадров и вызовов сцены. */
+async function tracedSwap(a: Pos, b: Pos): Promise<Record<string, unknown>> {
+  const sc = H.sc;
+  if (!sc) return { fail: "no scene" };
+  const pre = new Map<number, string>();
+  for (const cell of sc.run.board.cells) if (cell?.kind) pre.set(cell.id, cell.kind);
+  REC.snaps = [];
+  REC.calls = [];
+  REC.on = true;
+  const t0 = sc.tweenClock();
+  let done = false;
+  void sc.attemptSwap(a, b).then(() => {
+    done = true;
+  });
+  let guard = 0;
+  while (!done && guard < 4000) {
+    pump(1);
+    guard++;
+    await tick();
+  }
+  pump(6);
+  REC.on = false;
+  const events = sc.run.events.slice();
+  const end = Math.round(sc.tweenClock());
+  const board = sc.run.board;
+  // Рождение спецфишки: чем клетка якоря была до того, как стала спецфишкой.
+  const made: Record<string, unknown>[] = [];
+  const fuseStart = REC.calls.filter((c) => c.kind === "clearSprite").map((c) => c.clk - t0)[0] ?? 0;
+  for (const e of events) {
+    if (e.t !== "specialCreated") continue;
+    const i = e.pos.r * board.cols + e.pos.c;
+    const target = SPECIAL_TEXTURES[e.special];
+    let first: number | null = null;
+    const shown: string[] = [];
+    for (const s of REC.snaps) {
+      if (s.vis[i] === target) {
+        if (first === null) first = s.clk - t0;
+      } else if (first === null && s.vis[i] && !shown.includes(s.vis[i])) shown.push(s.vis[i]);
+    }
+    made.push({ pos: `${e.pos.r},${e.pos.c}`, special: e.special, shownBefore: shown, appearMs: first === null ? "никогда" : first, fuseStart, holdMs: first === null ? null : first - fuseStart });
+  }
+  const rec = reconcile();
+  return {
+    swap: `${a.r},${a.c}>${b.r},${b.c}`,
+    ms: end - t0,
+    frames: REC.snaps.length,
+    syncs: REC.calls.filter((c) => c.kind === "syncBoard").map((c) => c.clk - t0),
+    tail: REC.calls.filter((c) => c.clk > end - 320).map((c) => `${c.kind}@${c.clk - t0} ${c.detail}`).slice(-10),
+    flips: flips().slice(0, 10),
+    flipCount: flips().length,
+    silentCount: silentRecolor(pre, events).length,
+    silent: silentRecolor(pre, events).slice(0, 8),
+    shuffles: events.filter((e) => e.t === "shuffle").length,
+    made,
+    ...(rec.problemCount ? { recon: rec } : {}),
+  };
+}
+
+/** Партия с записью: флипы видов и тайминги спецфишек по всем ходам сразу. */
+export async function traceMoves(levelId: number, seed = 7, moves = 6): Promise<unknown> {
+  const b = (await boot(levelId, seed)) as Record<string, unknown>;
+  if (b.fail) return b;
+  instrument();
+  const out: Record<string, unknown>[] = [];
+  for (let k = 0; k < moves; k++) {
+    const sc = H.sc;
+    if (!sc || sc.run.status !== "playing") break;
+    const pair = hint(sc.run);
+    if (!pair) break;
+    out.push(await tracedSwap(pair[0], pair[1]));
+  }
+  return { levelId, seed, runs: out };
+}
+
 export function stop(): string {
   if (H.g) H.g.destroy(true);
   H.g = null;
@@ -667,6 +976,8 @@ const API: Record<string, Task> = {
   playout: (a) => playout(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 24)),
   ftueTest: (a) => ftueTest(Number(a[0] ?? 1), Number(a[1] ?? 7)),
   resumeTest: (a) => resumeTest(Number(a[0] ?? 5), Number(a[1] ?? 9), Number(a[2] ?? 3)),
+  gravity: (a) => Promise.resolve(gravityReport(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 12))),
+  trace: (a) => traceMoves(Number(a[0]), Number(a[1] ?? 7), Number(a[2] ?? 6)),
   reconcile: async () => reconcile(),
   geom: async () => geom(),
   stop: async () => stop(),

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKERS_SOLID } from "../game/constants";
+import { BLOCKERS_NO_TILE } from "../game/constants";
 import { createRun, hint, swap } from "../game/engine";
 import { LEVELS } from "../game/levels";
-import type { GameEvent, LevelDef, RunState } from "../game/types";
+import type { BlockerKind, GameEvent, LevelDef, RunState } from "../game/types";
 import {
   arcPoint,
   entryRow,
@@ -19,7 +19,11 @@ import {
 /** Тот же квадратичный разгон, что стоит на твинах падения и влёта. */
 const quadIn = (t: number): number => t * t;
 
-const SOLID = new Set<string>(BLOCKERS_SOLID);
+/**
+ * Блокеры, чьё разрушение обнуляет клетку: ящик и цепи занимают её без фишки,
+ * поэтому после взрыва место освобождается целиком. Камень не ломается вовсе.
+ */
+const EMPTYING = new Set<BlockerKind>(BLOCKERS_NO_TILE);
 
 /** Движение одной фишки витка гравитации в рядах: от стартового ряда до целевого. */
 interface Move {
@@ -106,7 +110,7 @@ function gravityViolations(
       i++;
       continue;
     }
-    if (e.t === "blocker" && e.destroyed && SOLID.has(e.kind)) {
+    if (e.t === "blocker" && e.destroyed && EMPTYING.has(e.kind)) {
       occupied.delete(e.pos.r * cols + e.pos.c);
       i++;
       continue;
@@ -138,11 +142,15 @@ function gravityViolations(
   return { bad, occupied };
 }
 
-/** Клетки с фишками — состояние поля до хода, из которого стартует зеркало. */
+/**
+ * Занятые клетки — состояние поля до хода, из которого стартует зеркало. Считаем
+ * любую непустую клетку: ящик и цепи фишки не несут, но место занимают и падают
+ * вместе с колонкой, так что в зеркале они те же занятые клетки.
+ */
 function liveCells(run: RunState): Set<number> {
   const out = new Set<number>();
   run.board.cells.forEach((cell, i) => {
-    if (cell?.kind) out.add(i);
+    if (cell) out.add(i);
   });
   return out;
 }
@@ -326,10 +334,11 @@ describe("каскад на реальных уровнях", () => {
         for (let turn = 0; turn < 10 && run.status === "playing"; turn++) {
           const pair = hint(run);
           if (!pair) break;
-          // зеркало стартует с реальной расстановки: у твёрдого блокера фишки нет
+          // зеркало стартует с реальной расстановки: ящик и цепи место занимают,
+          // хотя фишки под ними нет
           const occupied = new Set<number>();
           run.board.cells.forEach((cell, i) => {
-            if (cell?.kind) occupied.add(i);
+            if (cell) occupied.add(i);
           });
           run.events.length = 0;
           swap(run, pair[0], pair[1]);
@@ -344,7 +353,7 @@ describe("каскад на реальных уровнях", () => {
               i++;
               continue;
             }
-            if (e.t === "blocker" && e.destroyed && SOLID.has(e.kind)) {
+            if (e.t === "blocker" && e.destroyed && EMPTYING.has(e.kind)) {
               occupied.delete(e.pos.r * cols + e.pos.c);
               i++;
               continue;
@@ -380,7 +389,7 @@ describe("каскад на реальных уровнях", () => {
           // зеркало не расходится с полем: ни фантомных клеток, ни потерянных
           const board = new Set<number>();
           run.board.cells.forEach((cell, i) => {
-            if (cell?.kind) board.add(i);
+            if (cell) board.add(i);
           });
           expect(
             [...occupied].sort((a, b) => a - b),

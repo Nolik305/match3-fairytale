@@ -351,7 +351,7 @@ function resolveOnce(state: RunState, preferred: readonly Pos[] | null): Resolve
     cell.blocker = null;
     cell.ingredient = false;
     created.push(spec.special);
-    state.events.push({ t: "specialCreated", pos: posOf(board, k), special: spec.special, source: spec.group.cells });
+    state.events.push({ t: "specialCreated", pos: posOf(board, k), id: cell.id, kind: spec.group.kind, special: spec.special, source: spec.group.cells });
     bumpObjective(state, (o) => o.type === "collect" && o.kind === spec.group.kind);
     cleared++;
   }
@@ -361,9 +361,11 @@ function resolveOnce(state: RunState, preferred: readonly Pos[] | null): Resolve
 }
 
 /**
- * Гравитация по столбцам. Твёрдая клетка делит столбец на независимые отсеки:
- * иначе дыра под разбитым ящиком никогда бы не заполнилась — указатель записи
- * перескакивал бы через неё на сегмент выше.
+ * Гравитация по столбцам: всё, что над дырой, падает вниз, новая фишка рождается
+ * только на верхнем краю столбца. Делят столбец на отсеки лишь твёрдые клетки
+ * (камень и immutable) — они действительно стоят на месте. Ящик и цепи раньше
+ * тоже были полом: дыра под разбитым ящиком заполнялась новой фишкой на месте,
+ * то есть «генерировалась», а не заполнялась сверху.
  */
 function applyGravity(state: RunState): void {
   const board = state.board;
@@ -397,9 +399,10 @@ function settleSegment(state: RunState, c: number, top: number, bottom: number):
   for (let r = write; r >= top; r--) {
     const k = idx(board, r, c);
     if (board.cells[k]) continue;
-    const cell = makeCell(board, kinds[Math.floor(rng() * kinds.length)]);
+    const kind = kinds[Math.floor(rng() * kinds.length)];
+    const cell = makeCell(board, kind);
     board.cells[k] = cell;
-    state.events.push({ t: "spawn", to: { r, c }, id: cell.id });
+    state.events.push({ t: "spawn", to: { r, c }, id: cell.id, kind });
   }
 }
 
@@ -448,7 +451,7 @@ function topUpIngredients(state: RunState): void {
     const occupant = board.cells[idx(board, spot, c)]!;
     occupant.ingredient = true;
     inFlight++;
-    state.events.push({ t: "spawn", to: { r: spot, c }, id: occupant.id });
+    state.events.push({ t: "spawn", to: { r: spot, c }, id: occupant.id, kind: occupant.kind! });
   }
 }
 
@@ -501,8 +504,23 @@ function finishMove(state: RunState, preferred: readonly Pos[] | null): void {
   applyGravity(state);
   checkIngredients(state);
   spreadSlime(state);
-  if (!findHint(state.board)) reshuffle(state);
+  if (!findHint(state.board)) reshuffleAnnounced(state);
   settle(state);
+}
+
+/**
+ * Тупик наружу отдаётся событием: перестановка молча переписывает `cell.kind`,
+ * и сцена узнавала о ней только финальной сверкой после хода — на хвосте каскада
+ * часть фишек меняла цвет без всякой причины на глазах у игрока.
+ */
+function reshuffleAnnounced(state: RunState): void {
+  const before = state.board.cells.map((c) => c?.kind ?? null);
+  reshuffle(state);
+  const cells: Pos[] = [];
+  state.board.cells.forEach((c, i) => {
+    if ((c?.kind ?? null) !== before[i]) cells.push(posOf(state.board, i));
+  });
+  if (cells.length) state.events.push({ t: "shuffle", cells });
 }
 
 export function objectivesDone(state: RunState): boolean {

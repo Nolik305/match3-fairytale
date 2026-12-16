@@ -65,14 +65,16 @@ export type GameEvent =
   | { t: "swapBack"; a: Pos; b: Pos }
   | { t: "invalidSwap"; a: Pos; b: Pos }
   | { t: "clear"; cells: { pos: Pos; kind: TileKind | null; special: SpecialKind | null }[]; cascade: number }
-  | { t: "specialCreated"; pos: Pos; special: SpecialKind; source: Pos[] }
+  | { t: "specialCreated"; pos: Pos; id: number; kind: TileKind; special: SpecialKind; source: Pos[] }
   | { t: "specialFire"; pos: Pos; special: SpecialKind; affected: Pos[]; cascade: number }
   | { t: "blocker"; pos: Pos; kind: BlockerKind; layers: number; destroyed: boolean }
   | { t: "fall"; from: Pos; to: Pos; id: number }
-  | { t: "spawn"; to: Pos; id: number }
+  | { t: "spawn"; to: Pos; id: number; kind: TileKind }
   | { t: "score"; delta: number; at: Pos }
   | { t: "combo"; level: number }
   | { t: "slimeSpread"; pos: Pos }
+  /** Тупик: поле переставлено, `cells` — какие клетки сменили цвет. */
+  | { t: "shuffle"; cells: Pos[] }
   | { t: "booster"; kind: BoosterKind; pos: Pos }
   | { t: "win" }
   | { t: "lose" };

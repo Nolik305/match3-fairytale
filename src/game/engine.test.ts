@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { createRun, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle } from "./engine";
 import { createBoard, findMatches, hasPossibleMove, isSolid, isSwappable, at } from "./board";
+import { BLOCKERS_NO_TILE } from "./constants";
 import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
 import { mulberry32 } from "./rng";
 import type { RunInput } from "./resume";
 import { LEVELS, PROGRESSION, nextLevelId, progressionIndex } from "./levels";
-import type { Board, LevelDef, Pos, RunState, SpecialKind, TileKind } from "./types";
+import type { BlockerKind, Board, Cell, LevelDef, Pos, RunState, SpecialKind, TileKind } from "./types";
+
+/** Клетка-заглушка: ящик, цепи или камень — фишки под ними нет вовсе. */
+function isFrameless(cell: Cell): boolean {
+  return !!cell.blocker && BLOCKERS_NO_TILE.includes(cell.blocker.kind);
+}
 
 const LETTER: Record<string, TileKind> = {
   a: "apple",
@@ -286,7 +292,7 @@ describe("ход игрока", () => {
     swap(run, pair[0], pair[1]);
     for (const cell of run.board.cells) {
       expect(cell).not.toBeNull();
-      if (cell && !isSolid(cell)) expect(cell.kind).not.toBeNull();
+      if (cell && !isFrameless(cell)) expect(cell.kind).not.toBeNull();
     }
     expect(run.events.some((e) => e.t === "fall")).toBe(true);
     expect(run.events.some((e) => e.t === "spawn")).toBe(true);
@@ -443,7 +449,7 @@ describe("блокеры", () => {
     expect(objectiveProgress(run)[0].done).toBe(0);
   });
 
-  it("цепы держат клетку пустой и не дают сквозь себя упасть", () => {
+  it("цепи держат клетку пустой, но не останавливают гравитацию", () => {
     const level: LevelDef = {
       ...baseLevel,
       objectives: [{ type: "blocker", kind: "chains", count: 1 }],
@@ -452,9 +458,35 @@ describe("блокеры", () => {
     const run = createRun(level, { seed: 23 });
     const cell = at(run.board, 3, 3)!;
     expect(cell.kind).toBeNull();
-    expect(isSolid(cell)).toBe(true);
+    expect(isSolid(cell)).toBe(false);
     swap(run, ...hint(run)!);
-    expect(at(run.board, 3, 3)?.blocker?.kind).toBe("chains");
+    // Цепи — не пол: если под ними открылась дыра, клетка уезжает вниз вместе с
+    // колонкой. Гибнут цепи только от взрыва, соседнее совпадение их не берёт.
+    const alive = run.board.cells.some((c) => c?.blocker?.kind === "chains" && c.kind === null);
+    expect(alive).toBe(true);
+  });
+
+  it("дыра под ящиком заполняется сверху, а не новой фишкой на месте", () => {
+    const level: LevelDef = { ...baseLevel, objectives: [{ type: "blocker", kind: "crate", count: 1 }] };
+    const run = createRun(level, { seed: 31 });
+    // Ящик на (1,2) — клетка-заглушка, фишки под ним нет вовсе. Поворот (2,2)↔(3,2)
+    // даёт линию по строке 3 и снимает клетку прямо под ящиком.
+    run.board = shapeBoard([[2, 2, "a"], [3, 1, "a"], [3, 2, "c"], [3, 3, "a"], [3, 4, "k"]]);
+    const crate = at(run.board, 1, 2)!;
+    crate.kind = null;
+    crate.special = null;
+    crate.blocker = { kind: "crate", layers: 1 };
+
+    expect(swap(run, { r: 2, c: 2 }, { r: 3, c: 2 })).toBe(true);
+    expect(clearedPositions(run).has(3 * run.board.cols + 2)).toBe(true);
+
+    // Ящик падает на строку ниже, а новая фишка рождается только на верхнем краю
+    // столбца — под ящиком пустота не «генерируется».
+    const fell = at(run.board, 2, 2);
+    expect(fell?.blocker?.kind).toBe("crate");
+    expect(fell?.blocker?.layers).toBe(1);
+    const spawns = run.events.flatMap((e) => (e.t === "spawn" && e.to.c === 2 ? [e.to.r] : []));
+    expect(spawns).toEqual([0]);
   });
 
   it("цепы выживают совпадение рядом, но гибнут от взрыва", () => {    const level = levelOf(5, 5, { id: 25, kinds: ["apple", "crown", "mirror", "key"], objectives: [{ type: "blocker", kind: "chains", count: 1 }] });
@@ -964,7 +996,7 @@ describe("инварианты поля и цепные реакции", () => {
       if (!cell) continue;
       expect(ids.has(cell.id), `${note}: фишка ${cell.id} в двух клетках`).toBe(false);
       ids.add(cell.id);
-      if (!isSolid(cell)) expect(cell.kind, `${note}: клетка без цвета`).not.toBeNull();
+      if (!isFrameless(cell)) expect(cell.kind, `${note}: клетка без цвета`).not.toBeNull();
     }
   }
 
@@ -1012,6 +1044,24 @@ describe("инварианты поля и цепные реакции", () => {
     }
   });
 
+  it("клетку занимает один блокер, а не два наложившихся", () => {
+    // Клетка-заглушка (камень, ящик, цепи) фишки не несёт: замок, лёд или слизь
+    // поверх неё после поломки оставляют дыру, которую нечем заполнить. Раньше
+    // такие пересечения в данных молча теряли блокера — последний перезаписывал
+    // первый, и уровень 40 держал в углу камень с замком поверх: незыблемая пустота.
+    for (const level of LEVELS) {
+      const seen = new Map<string, BlockerKind>();
+      for (const spec of level.blockers ?? []) {
+        for (const [r, c] of spec.cells) {
+          const k = `${r},${c}`;
+          const prev = seen.get(k);
+          expect(prev, `уровень ${level.id}: клетка ${k} занята дважды — ${prev} и ${spec.kind}`).toBeUndefined();
+          seen.set(k, spec.kind);
+        }
+      }
+    }
+  });
+
   it("бот не плодит дыр и дублей фишек на длинной дистанции", () => {
     for (const level of LEVELS) {
       const run = createRun(level, { seed: level.id * 31337 });
@@ -1042,7 +1092,7 @@ describe("инварианты поля и цепные реакции", () => {
             if (!cell) broken.push(`уровень ${level.id}: пустая клетка`);
             else if (ids.has(cell.id)) broken.push(`уровень ${level.id}: дубль id ${cell.id}`);
             else ids.add(cell.id);
-            if (cell && !isSolid(cell) && !cell.kind) broken.push(`уровень ${level.id}: клетка без цвета`);
+            if (cell && !isFrameless(cell) && !cell.kind) broken.push(`уровень ${level.id}: клетка без цвета`);
           }
         }
       }
@@ -1292,7 +1342,7 @@ describe("аудит поля: размеры, якоря, 5+", () => {
       if (!cell) continue;
       expect(ids.has(cell.id), `${note}: фишка ${cell.id} в двух клетках`).toBe(false);
       ids.add(cell.id);
-      if (!isSolid(cell)) expect(cell.kind, `${note}: клетка ${i} без цвета`).not.toBeNull();
+      if (!isFrameless(cell)) expect(cell.kind, `${note}: клетка ${i} без цвета`).not.toBeNull();
     }
   }
 

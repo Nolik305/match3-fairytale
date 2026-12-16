@@ -66,8 +66,21 @@ export const BLOCKER_LABEL: Record<BlockerKind, string> = {
  */
 export const BLOCKERS_NEED_BLAST: BlockerKind[] = ["chains"];
 
-/** Блокер, который занимает клетку без фишки и служит полом для гравитации. */
-export const BLOCKERS_SOLID: BlockerKind[] = ["chains", "crate", "stone"];
+/**
+ * Блокер, который занимает клетку без фишки: под ним пустота, а не плитка.
+ * Ящик и цепи — заглушка ячейки, как и камень; отличие от камня в гравитации
+ * (см. BLOCKERS_SOLID).
+ */
+export const BLOCKERS_NO_TILE: BlockerKind[] = ["chains", "crate", "stone"];
+
+/**
+ * Блокер, через который не идёт гравитация. Ящиков и цепей здесь больше нет:
+ * раньше они были полом, и дыра под разбитым ящиком заполнялась новой фишкой
+ * на месте — «генерировалась», хотя должна была заполняться сверху. Теперь ящик
+ * и цепи падают вместе с колонкой, как вода, а новая фишка рождается только на
+ * верхнем краю столбца. Не двигается только камень (и любые immutable-клетки).
+ */
+export const BLOCKERS_SOLID: BlockerKind[] = ["stone"];
 
 export const SCORE = {
   tile: 60,

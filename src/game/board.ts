@@ -1,4 +1,4 @@
-import { BLOCKERS_SOLID } from "./constants";
+import { BLOCKERS_NO_TILE, BLOCKERS_SOLID } from "./constants";
 import type { Board, Cell, LevelDef, Pos, TileKind } from "./types";
 import type { Rng } from "./rng";
 
@@ -15,7 +15,11 @@ export function inBounds(board: Board, r: number, c: number): boolean {
   return r >= 0 && c >= 0 && r < board.rows && c < board.cols;
 }
 
-/** Через клетку не падают фишки: камень, ящик, цепи. */
+/**
+ * Через клетку не идёт гравитация: камень и любые immutable-клетки. Ящик и цепи
+ * клетку занимают, но падают вместе с колонкой — дыра под разбитым ящиком
+ * заполняется сверху, а не новой фишкой на месте (см. BLOCKERS_SOLID).
+ */
 export function isSolid(cell: Cell | null): boolean {
   if (!cell) return false;
   if (cell.immutable) return true;
@@ -95,7 +99,7 @@ export function createBoard(level: LevelDef, rng: Rng): Board {
   for (const spec of level.blockers ?? []) {
     for (const [r, c] of spec.cells) {
       if (!inBounds(board, r, c)) continue;
-      if (BLOCKERS_SOLID.includes(spec.kind)) solidSet.add(idx(board, r, c));
+      if (BLOCKERS_NO_TILE.includes(spec.kind)) solidSet.add(idx(board, r, c));
     }
   }
 
@@ -112,7 +116,7 @@ export function createBoard(level: LevelDef, rng: Rng): Board {
     for (const [r, c] of spec.cells) {
       if (!inBounds(board, r, c)) continue;
       const i = idx(board, r, c);
-      if (BLOCKERS_SOLID.includes(spec.kind)) {
+      if (BLOCKERS_NO_TILE.includes(spec.kind)) {
         board.cells[i] = {
           id: board.nextId++,
           kind: null,

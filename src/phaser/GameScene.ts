@@ -451,6 +451,29 @@ export class GameScene extends Phaser.Scene {
     this.syncMark(cell, pos, i);
   }
 
+  /**
+   * Рождающаяся спецфишка: картинка и размер — из события, спрайт — по id клетки.
+   * Спрайта может не быть вовсе: движок дописал фишку в пустую клетку якоря, либо
+   * её стёрла предыдущая чистка. Тогда рисуем её на месте события и занимаем
+   * клетку, иначе спецфишка жила бы невидимой до сверки после хода.
+   */
+  private showSpecial(e: Extract<GameEvent, { t: "specialCreated" }>): Phaser.GameObjects.Image | undefined {
+    const frame = SPECIAL_TEXTURES[e.special];
+    const size = this.cell * SPECIAL_SCALE;
+    const { x, y } = this.center(e.pos);
+    let sprite = this.tiles.get(e.id);
+    if (!sprite) {
+      sprite = this.add.image(x, y, ...this.tex(frame)).setDepth(10);
+      this.tiles.set(e.id, sprite);
+      this.claim(this.keyOf(e.pos), e.id);
+    } else {
+      sprite.setTexture(...this.tex(frame));
+    }
+    sprite.setDisplaySize(size, size);
+    this.syncGlow({ id: e.id, kind: e.kind, special: e.special, blocker: null, immutable: false, ingredient: false }, x, y);
+    return sprite;
+  }
+
   private cellScale(cell: Cell): number {
     // Спецфишки в жанре чуть крупнее обычной фишки — их видно в шуме каскада.
     return cell.special ? SPECIAL_SCALE : TILE_SCALE;
@@ -1076,10 +1099,11 @@ export class GameScene extends Phaser.Scene {
           await this.delay(140);
           break;
         case "specialCreated": {
-          this.refreshCell(e.pos);
-          // Рождающаяся спецфишка выстреливает из точки матча: без пунча
-          // крафт теряется в общем исчезновении линии.
-          const sp = this.spriteAt(e.pos);
+          // Спецфишку рисуем по данным события, а не по полю: board к этому
+          // моменту уже финальный, якорь мог уехать каскадом вниз, и refreshCell
+          // ставил на его клетку обычную фишку — сначала показывалась рандомная
+          // плитка, а спецфишка проявлялась только финальной сверкой.
+          const sp = this.showSpecial(e);
           if (sp) {
             const b = sp.displayWidth;
             this.tweens.killTweensOf(sp);
@@ -1108,6 +1132,23 @@ export class GameScene extends Phaser.Scene {
           ring(this, ...this.xy(e.pos), 0xff5fa2, this.cell * 0.7);
           await this.beat(90);
           break;
+        case "shuffle": {
+          // Тупик раньше разбирался молча: движок переставлял цвета, а сцена
+          // узнавала об этом только финальной сверкой — на хвосте каскада часть
+          // фишек меняла цвет без всякой причины. Теперь у перестановки есть
+          // событие, баннер и волна по затронутым клеткам.
+          banner(this, "Нет ходов — поле перетасовано", 0x7ad4ff);
+          flash(this, 0x7ad4ff, 0.2);
+          e.cells.forEach((p, n) => {
+            this.refreshCell(p);
+            const sp = this.spriteAt(p);
+            if (!sp) return;
+            const s = sp.scale;
+            this.tweens.add({ targets: sp, scale: s * 0.35, duration: 150, yoyo: true, delay: Math.min(300, n * 12) });
+          });
+          await this.delay(340);
+          break;
+        }
         case "fall": {
           // Ждём догорание в самом цикле, а не задержкой твина: следующий виток
           // каскада диспетчерится только после этого await, и его clearSprite не
@@ -1121,7 +1162,7 @@ export class GameScene extends Phaser.Scene {
         case "spawn": {
           const burn = this.waitBurnt(e.to.c);
           if (burn > 0) await this.delay(burn);
-          this.spawnSprite(e.to, e.id);
+          this.spawnSprite(e.to, e.id, e.kind);
           break;
         }
         case "score":
@@ -1324,7 +1365,11 @@ export class GameScene extends Phaser.Scene {
     const kFrom = this.keyOf(from);
     const kTo = this.keyOf(to);
     this.at.delete(kFrom);
-    this.claim(kTo, id);
+    // Ящик и цепи теперь падают вместе с колонкой, но фишки под ними нет:
+    // картирование `at` держит только плитки. Без этой проверки клетка ящика
+    // числилась бы за «фишкой» без спрайта, и сверка после хода гасила бы
+    // соседнюю плитку как сироту.
+    if (sprite) this.claim(kTo, id);
     const target = this.center(to);
     if (sprite) {
       this.trackFlight(to.c, ms);
@@ -1359,11 +1404,17 @@ export class GameScene extends Phaser.Scene {
     return -1;
   }
 
-  private spawnSprite(to: Pos, id: number): void {
-    const cell = this.run.board.cells[this.keyOf(to)];
-    const frame = cell ? this.frameFor(cell) : null;
-    if (!cell || !frame) return;
-    const scale = this.cellScale(cell);
+  /**
+   * Новая фишка рисуется по данным события, а не по полю: к моменту
+   * проигрывания board уже финальный, и фишка, родившаяся в конце каскада, могла
+   * уехать вниз. Тогда refresh/spawn ставил на её клетку чужую текстуру, а цвет
+   * «проявлялся» только финальной сверкой — та самая подмена фишек на хвосте
+   * каскада.
+   */
+  private spawnSprite(to: Pos, id: number, kind: TileKind): void {
+    const frame = TILES[kind]?.texture ?? null;
+    if (!frame) return;
+    const scale = TILE_SCALE;
     // id уже может стоять на поле (пополнение ингредиента помечает существующую
     // фишку): лететь ей некуда — обновляем вид на месте, но старую клетку
     // освобождаем, иначе одна фишка числится в двух.
