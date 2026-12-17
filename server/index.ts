@@ -353,6 +353,9 @@ export function createServerApp(cfg: Config, store: Store) {
 
 function main(): void {
   const cfg = loadConfig();
+  if (process.env.NODE_ENV === "production" && (!cfg.secureKey || cfg.sessionEphemeral)) {
+    throw new Error("Для production нужны VK_SECURE_KEY и постоянный SESSION_SECRET");
+  }
   const store = openStore(cfg.dbFile);
   const handle = createServerApp(cfg, store);
   const server = createServer((req, res) => {
@@ -362,7 +365,7 @@ function main(): void {
       else res.end();
     });
   });
-  server.listen(cfg.port, () => {
+  server.listen(cfg.port, "127.0.0.1", () => {
     log(`сервис сейвов на ${cfg.port}, база ${cfg.dbFile}, подпись ${cfg.secureKey ? "настроена" : "НЕТ КЛЮЧА"}`);
     if (cfg.sessionEphemeral) log("ВНИМАНИЕ: SESSION_SECRET не задан — сессии сбросятся при перезапуске");
   });

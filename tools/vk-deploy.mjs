@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnv } from "vite";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const API_HOST = "https://api.vk.ru/method/";
@@ -83,6 +84,32 @@ async function probeHosting(appId, token, environment) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (!args.includes("--check")) {
+    const syncUrl = loadEnv("production", ROOT, "VITE_").VITE_SYNC_URL;
+    let api;
+    try {
+      api = new URL(syncUrl);
+    } catch {
+      throw new Error("Перед выкладкой задайте публичный HTTPS-адрес сервиса в VITE_SYNC_URL");
+    }
+    const host = api.hostname.toLowerCase();
+    if (
+      api.protocol !== "https:" || api.username || api.password || api.search || api.hash || api.pathname !== "/" ||
+      !host.includes(".") || host.endsWith(".localhost") || host.endsWith(".local") ||
+      /^(127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+    ) {
+      throw new Error("VITE_SYNC_URL должен указывать на публичный HTTPS-сервис, не на localhost");
+    }
+    let healthy = false;
+    try {
+      const res = await fetch(new URL("/healthz", api), { signal: AbortSignal.timeout(10_000) });
+      const body = await res.json();
+      healthy = res.ok && body.ok === true && body.auth === true;
+    } catch {
+      healthy = false;
+    }
+    if (!healthy) throw new Error("Сервис сохранений недоступен по HTTPS или вход VK не настроен; выкладка остановлена");
+  }
   const env = readEnv();
   const environment = args.includes("--prod") ? ENV_PROD : ENV_DEV;
   const named = environment === ENV_PROD ? "production" : "dev";

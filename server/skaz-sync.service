@@ -1,0 +1,30 @@
+[Unit]
+Description=Сервер сохранений «Сказочных кристаллов»
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/skaz-sync
+ExecStart=/usr/bin/node /opt/skaz-sync/server/index.mjs
+Environment=NODE_ENV=production
+Environment=PORT=8787
+Environment=SYNC_DB=/var/lib/skaz-sync/saves.sqlite
+Environment=TRUST_PROXY=true
+Environment=NODE_OPTIONS=--max-old-space-size=128
+EnvironmentFile=/etc/skaz-sync.env
+StateDirectory=skaz-sync
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+MemoryMax=256M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
