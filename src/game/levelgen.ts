@@ -1,5 +1,17 @@
-import { mulberry32, hashSeed, type Rng } from "./rng";
-import { FROZEN_CEILING, cellKey, checkStructure, formById, frozenDeadCells, isSolidBlocker, occupiedCells, openCells, without, type Cells } from "./levelKit";
+import { mulberry32, hashSeed, shuffled, type Rng } from "./rng";
+import {
+  FROZEN_CEILING,
+  allCells,
+  cellKey,
+  checkStructure,
+  formById,
+  frozenDeadCells,
+  isSolidBlocker,
+  occupiedCells,
+  openCells,
+  without,
+  type Cells,
+} from "./levelKit";
 import { ITEMS } from "./constants";
 import { SEEDS, bandAt, judge, rank, seedFor, targetAt } from "./balance";
 import { auditSeeds } from "./bot";
@@ -39,11 +51,30 @@ export interface ItemSpec {
   count: [number, number];
 }
 
+export interface CandleSpec {
+  /** Доля главы, с которой свечи выходят на поле. */
+  from: number;
+  /** Сколько свечей за уровень. */
+  cells: [number, number];
+  /**
+   * Фитиль как доля бюджета хода: `[первая свеча, последняя]`. Доля, а не число
+   * ходов, — иначе на 40-ходовом финале 11-ходовой фитиль оказывается втрое
+   * короче, чем на том же уровне в начале главы, и свеча решает забег молча.
+   */
+  timer: [number, number];
+}
+
 export interface ChapterPlan {
   chapter: number;
   /** Палитра главы: цвета фишек, из которых берётся подмножество уровня. */
   palette: TileKind[];
   blockers: BlockerSpec[];
+  /**
+   * Свечи — не блокер-цель, а часы уровня: их нельзя «сломать» в счёт цели, они
+   * отнимают забег, если догорели. Отдельной строкой плана, чтобы не путаться
+   * в потолках целей и не мешать выбору механик.
+   */
+  candles?: CandleSpec;
   items: ItemSpec[];
   /** Слизь: perMove включается с указанной доли главы; 2 — значит никогда. */
   slimeFrom: number;
@@ -123,6 +154,9 @@ export const CHAPTER_PLANS: ChapterPlan[] = [
       { kind: "lock", from: 0.3, cells: [4, 14], layers: [1, 2] },
       { kind: "chains", from: 0.4, cells: [2, 5], layers: [1, 1] },
     ],
+    // Глава драконьих шахт: к финалу свечей больше, а фитиль у последней короче:
+    // одна свеча к середине главы — это декорация, три к финалу — уже выбор.
+    candles: { from: 0.15, cells: [1, 3], timer: [0.6, 0.35] },
     items: [{ kind: "acorn", from: 0.15, count: [1, 2] }],
     slimeFrom: 0,
     forms: ["stripes", "columns", "block", "diamond", "checker", "frame", "scatter", "sides", "diamond-ring"],
@@ -319,6 +353,29 @@ export function build(chapter: number, slot: number, perChapter: number, candida
     why.push(`${spec.kind} ×${cells.length}${layers > 1 ? `·${layers} сл.` : ""} — ${form.label}`);
   }
 
+  // Свечи: угроза по таймеру, а не цель. После всех блокеров, чтобы не встать на
+  // клетку-заглушку; врозь, вне шахт доставки и только там, где рядом есть живая
+  // клетка — иначе фитиля не погасить и уровень заранее проигран.
+  const cs = plan.candles;
+  if (cs && u >= cs.from) {
+    // Та же ограда, что у блокеров: свеча — плотная клетка, и без запаса поле
+    // доезжает до FROZEN_CEILING и считается решёткой.
+    const keep = Math.max(BOARD_ROWS * BOARD_COLS - FROZEN_CEILING + 1, Math.round(lerp(40, 30, t)));
+    const room = Math.max(0, BOARD_ROWS * BOARD_COLS - keep - taken.length);
+    const want = Math.min(clamp(1, Math.round(lerp(cs.cells[0], cs.cells[1], u)), cs.cells[1]), room);
+    const occupied = occupiedCells({ blockers: groups, items });
+    const free = (cell: Cells[number]): boolean =>
+      around(cell).some(([nr, nc]) => !occupied.has(cellKey([nr, nc])));
+    const pool = apart(shuffled(rng, allCells().filter((cell) => !occupied.has(cellKey(cell)))));
+    const cells = pool.filter((cell) => !lanes.includes(cell[1]) && free(cell)).slice(0, want);
+    const w = wicks(load.moves, cells.length, cs.timer[0], cs.timer[1]);
+    cells.forEach((cell, i) => {
+      groups.push({ kind: "candle", cells: [cell], layers: 1, timer: w[i] });
+      taken.push(cell);
+    });
+    if (cells.length) why.push(`свечи ×${cells.length} — фитиль ${w.join("/")}`);
+  }
+
   // Заморозка без свободного соседа не бьётся никогда: режем такие клетки.
   pruneFrozen(groups, items);
 
@@ -360,6 +417,46 @@ function takeSpread(rng: Rng, pool: Cells, n: number): Cells {
   return out.length >= Math.min(n, 2) ? out : order.slice(0, n);
 }
 
+/** Раздвигаем клетки: две свечи впритык гасятся одним взрывом — час даром. */
+function apart(cells: Cells): Cells {
+  const out: Cells = [];
+  for (const [r, c] of cells) {
+    if (out.some(([or, oc]) => Math.abs(or - r) <= 1 && Math.abs(oc - c) <= 1)) continue;
+    out.push([r, c]);
+  }
+  return out;
+}
+
+/** Соседи строго внутри поля: за краем живой клетки для тушения нет. */
+function around(cell: Cells[number]): Cells {
+  const [r, c] = cell;
+  const out: Cells = [];
+  for (const [nr, nc] of [
+    [r - 1, c],
+    [r + 1, c],
+    [r, c - 1],
+    [r, c + 1],
+  ] as Cells) {
+    if (nr >= 0 && nc >= 0 && nr < BOARD_ROWS && nc < BOARD_COLS) out.push([nr, nc]);
+  }
+  return out;
+}
+
+/**
+ * Фитили по долям бюджета: первая свеча догорает на `first` хода уровня, последняя
+ * на `last`, промежуточные — равномерно между ними. Порядок фиксирован, а не случаен:
+ * игрок должен читать, какая свеча спешит. Нижняя граница в четыре хода — свеча,
+ * гаснущая раньше, ставит лотерею вместо решения; верхняя оставляет запас в три хода.
+ */
+function wicks(moves: number, n: number, first: number, last: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const share = n === 1 ? first : lerp(first, last, i / (n - 1));
+    out.push(clamp(4, Math.round(moves * share), moves - 3));
+  }
+  return out;
+}
+
 /**
  * У каждой замороженной клетки обязан остаться сосед, где фишка стоит, иначе
  * совпадением рядом её не разбить. Занято считается всё, что держит клетку:
@@ -395,6 +492,10 @@ function objectivesFor(rng: Rng, t: number, load: Load, level: LevelDef, kinds: 
     // Камень движок не разбирает вообще (engine.ts:186), поэтому он остаётся
     // ландшафтом и в цель не заряжается — иначе уровень недостижим по построению.
     if (g.kind === "stone") continue;
+    // Свеча — не цель: её тушат, чтобы забег продолжился, а не чтобы закрыть
+    // задачу. Зарядить её в цели — значит сделать уровень недостижимым после
+    // первого же сгоревшего фитиля.
+    if (g.kind === "candle") continue;
     const open = openCells(level, g.kind);
     if (g.kind !== "slime" && open < 2) continue;
     out.push({ type: "blocker", kind: g.kind, count: blockerGoal(g, t, rng, open) });
@@ -410,11 +511,15 @@ function objectivesFor(rng: Rng, t: number, load: Load, level: LevelDef, kinds: 
   }
   if (!out.length) out.push({ type: "collect", kind: kinds[0], count: jitter(rng, load.moves * 1.1, 3) });
 
-  // Незаряженная группа остаётся только как декор: каменная стенка или пара
+  // Незаряженная группа остаётся только как декор: каменная стенка, свеча или пара
   // клеток. Всё остальное игрок разбивает впустую, а бот тратит на это ходы.
   const charged = new Set<BlockerKind>();
   for (const o of out) if (o.type === "blocker") charged.add(o.kind);
-  if (level.blockers) level.blockers = level.blockers.filter((g) => charged.has(g.kind) || g.kind === "stone" || g.cells.length <= 3);
+  if (level.blockers) {
+    level.blockers = level.blockers.filter(
+      (g) => charged.has(g.kind) || g.kind === "stone" || g.kind === "candle" || g.cells.length <= 3,
+    );
+  }
   return out.slice(0, 3);
 }
 
@@ -458,6 +563,8 @@ export interface Candidate {
   level: LevelDef;
   why: string[];
   winRate: number;
+  /** Забегов из пула кончилось сгоревшей свечой (нет свечей — нет и строчки). */
+  burned?: number;
   spentRatio: number | null;
   stars: number;
   ok: boolean;
@@ -541,7 +648,7 @@ function scaleGoals(level: LevelDef, factor: number): Objective[] {
 }
 
 function measure(level: LevelDef, seeds: readonly number[], band: ReturnType<typeof bandAt>, target: ReturnType<typeof targetAt>, why: string[]): Candidate {
-  const { wins, winRate } = auditSeeds(level, seeds.map((s) => seedFor(level.id, s)));
+  const { wins, winRate, burned } = auditSeeds(level, seeds.map((s) => seedFor(level.id, s)));
   const spent = wins.length ? Math.min(...wins.map((w) => w.spent / level.moves)) : null;
   const stars = wins.length ? Math.max(...wins.map((w) => w.stars)) : 0;
   const verdict = judge({ winRate, spentRatio: spent, stars }, band);
@@ -549,6 +656,8 @@ function measure(level: LevelDef, seeds: readonly number[], band: ReturnType<typ
     level,
     why,
     winRate: Math.round(winRate * 100) / 100,
+    /** Забегов кончилось сгоревшей свечой: без этой цифры свеча выглядит молчащей декорацией. */
+    burned,
     spentRatio: spent === null ? null : Math.round(spent * 100) / 100,
     stars,
     ok: verdict.ok,

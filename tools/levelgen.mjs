@@ -115,7 +115,7 @@ try {
       console.log(
         `  ${String(slot).padStart(2)} ${(l.name ?? "").padEnd(20)} ${String(l.moves).padStart(2)}х ${shape.padEnd(24)} ${goals.padEnd(32)}` +
           ` win ${pct(cand.winRate).padStart(4)} бюджет ${cand.spentRatio === null ? "—" : pct(cand.spentRatio)} ★${cand.stars}` +
-          ` ${cand.ok ? "OK" : `мимо: ${cand.reasons.join("; ")}`}`,
+          `${cand.burned ? ` свеча#${cand.burned}` : ""} ${cand.ok ? "OK" : `мимо: ${cand.reasons.join("; ")}`}`,
       );
     }
     const okCount = rows.filter((r) => r.ok).length;
@@ -150,14 +150,16 @@ try {
       const goals = level.objectives.map((o) => `${o.type}:${o.count ?? o.target}`).join(" ");
       console.log(
         `  ${String(slot).padStart(2)} → #${level.id} ${(level.name ?? "").padEnd(20)} ${String(level.moves).padStart(2)}х ${goals.padEnd(28)}` +
-          ` win ${pct(cand.winRate)} бюджет ${cand.spentRatio === null ? "—" : pct(cand.spentRatio)} ★${cand.stars}`,
+          ` win ${pct(cand.winRate)} бюджет ${cand.spentRatio === null ? "—" : pct(cand.spentRatio)} ★${cand.stars}` +
+          `${cand.burned ? ` свеча#${cand.burned}` : ""}`,
       );
     }
 
     const body = accepted
       .map(({ slot, level, cand }) =>
         `  // слот ${slot} · ${cand.why.join(" · ")}\n` +
-        `  // приёмка: победа ${pct(cand.winRate)}, бюджет ${cand.spentRatio === null ? "—" : pct(cand.spentRatio)}, ★${cand.stars}\n` +
+        `  // приёмка: победа ${pct(cand.winRate)}, бюджет ${cand.spentRatio === null ? "—" : pct(cand.spentRatio)}, ★${cand.stars}` +
+        `${cand.burned ? `, свеча сожгла ${cand.burned} забегов из замера` : ""}\n` +
         `  ${JSON.stringify(level)},`)
       .join("\n");
 

@@ -14,7 +14,7 @@ import {
   makeItemCell,
   type MatchGroup,
 } from "./board";
-import { BLOCKERS_NEED_BLAST, ITEMS, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, cascadeMultiplier } from "./constants";
+import { BLOCKERS_NEED_BLAST, DEFAULT_CANDLE_BURN, ITEMS, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, cascadeMultiplier } from "./constants";
 import { mulberry32, shuffled } from "./rng";
 import { blastOf, comboOf, prismTarget, shapeForGroup, specialAnchor, type ComboResult } from "./specials";
 import type {
@@ -23,6 +23,7 @@ import type {
   Cell,
   ItemKind,
   LevelDef,
+  LoseReason,
   ObjectiveState,
   Pos,
   RunState,
@@ -174,8 +175,8 @@ export function objectiveProgress(state: RunState): ObjectiveView[] {
 
 /**
  * Снимает слой блокера. Возвращает true, только если клетка полностью освободилась
- * (это ящик или цепи — под ними нет фишки). Лёд и замок «съедают» ход: фишка под
- * ними выживает, чтобы игрок бил их несколько раз.
+ * (это ящик, цепи или свеча — под ними нет фишки). Лёд и замок «съедают» ход:
+ * фишка под ними выживает, чтобы игрок бил их несколько раз.
  */
 function damageBlocker(state: RunState, pos: Pos, byBlast: boolean): boolean {
   const board = state.board;
@@ -199,7 +200,7 @@ function damageBlocker(state: RunState, pos: Pos, byBlast: boolean): boolean {
         if (at(board, n.r, n.c)?.blocker?.kind === "bubble") damageBlocker(state, n, byBlast);
       }
     }
-    if (kind === "crate" || kind === "chains") {
+    if (kind === "crate" || kind === "chains" || kind === "candle") {
       board.cells[k] = null;
       state.events.push({ t: "blocker", pos, kind, layers: 0, destroyed: true });
       addScore(state, pos, SCORE.blocker);
@@ -611,8 +612,37 @@ function spreadSlime(state: RunState): void {
   }
 }
 
-/** Дожимает ход: гравитация → доставка → каскады → слизь → тупик → победа/поражение. */
-function finishMove(state: RunState, preferred: readonly Pos[] | null): void {
+/**
+ * Догоревшая свеча — отработанный фитиль: свеча остаётся на поле заглушкой,
+ * пока её не разожгут заново покупкой ходов или не уберёт реплей.
+ */
+function anyBurntCandle(state: RunState): boolean {
+  for (const cell of state.board.cells) {
+    const candle = cell?.blocker?.kind === "candle" ? cell.blocker : null;
+    if (candle && candle.timer !== undefined && candle.timer <= 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Фитиль горит за потраченный ход. Откатанный своп и бустеры сюда не доходят:
+ * иначе бесплатные действия тайком съедали бы запас на свече.
+ */
+function burnCandles(state: RunState): void {
+  const board = state.board;
+  for (let r = 0; r < board.rows; r++) {
+    for (let c = 0; c < board.cols; c++) {
+      const cell = board.cells[idx(board, r, c)];
+      const candle = cell?.blocker?.kind === "candle" ? cell.blocker : null;
+      if (!candle || candle.timer === undefined) continue;
+      candle.timer -= 1;
+      state.events.push({ t: "candleTick", pos: { r, c }, timer: Math.max(0, candle.timer) });
+    }
+  }
+}
+
+/** Дожимает ход: гравитация → доставка → каскады → слизь → фитиль → тупик → победа/поражение. */
+function finishMove(state: RunState, preferred: readonly Pos[] | null, spent = true): void {
   for (let guard = 0; guard < 30; guard++) {
     applyGravity(state);
     deliverItems(state);
@@ -624,6 +654,7 @@ function finishMove(state: RunState, preferred: readonly Pos[] | null): void {
   deliverItems(state);
   topUpDelivery(state);
   spreadSlime(state);
+  if (spent) burnCandles(state);
   if (!findHint(state.board)) reshuffleAnnounced(state);
   settle(state);
 }
@@ -675,11 +706,16 @@ function settle(state: RunState): void {
     state.status = "won";
     state.stars = finalizeStars(state);
     state.events.push({ t: "win" });
-  } else if (state.movesLeft <= 0) {
-    state.status = "lost";
-    state.stars = 0;
-    state.events.push({ t: "lose" });
+    return;
   }
+  // Сгоревшая свеча стоит уровня даже при полном запасе ходов — и любая из них:
+  // «дожимай цель, пока фитиль не кончился» иначе превращается в свободную игру.
+  const by: LoseReason | null = anyBurntCandle(state) ? "candle" : state.movesLeft <= 0 ? "moves" : null;
+  if (!by) return;
+  state.status = "lost";
+  state.lostBy = by;
+  state.stars = 0;
+  state.events.push({ t: "lose", reason: by });
 }
 
 /**
@@ -811,7 +847,7 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
   const board = state.board;
 
   if (kind === "moves") {
-    state.movesLeft += 5;
+    giveMoves(state, 5);
     state.events.push({ t: "booster", kind, pos });
     return true;
   }
@@ -836,7 +872,7 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
     if (combo) {
       // Две спецфишки бустер обязан скрещивать так же, как обычный своп.
       applyCombo(state, pos, second, combo);
-      finishMove(state, [second, pos]);
+      finishMove(state, [second, pos], false);
       return true;
     }
     const fired = ca.special ? { pos: second, cell: ca } : cb.special ? { pos, cell: cb } : null;
@@ -848,7 +884,7 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
       finishMove(state, [second, pos]);
       return true;
     }
-    if (findMatches(board).length) finishMove(state, [second, pos]);
+    if (findMatches(board).length) finishMove(state, [second, pos], false);
     return true;
   }
   if (kind === "hammer") {
@@ -875,10 +911,34 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
       addScore(state, pos, SCORE.tile);
     }
     drainDetonations(state, queue, new Set<number>());
-    finishMove(state, null);
+    finishMove(state, null, false);
     return true;
   }
   return false;
+}
+
+/** Плюснуть ходов, не поднимая забег: овертайм в 5 ходов бустером. */
+export function giveMoves(state: RunState, n: number): void {
+  state.movesLeft += n;
+}
+
+/**
+ * Продолжение проигранного забега за n ходов. Сгоревшую свечу приходится
+ * зажечь заново — с нулевым фитилём купленные ходы не дали бы ни одного хода.
+ * Тот же вызов играет при восстановлении снимка: лог ввода обязан вернуть забег
+ * в игру, а не в состояние «проигран».
+ */
+export function continueRun(state: RunState, n: number): void {
+  state.movesLeft += n;
+  for (const cell of state.board.cells) {
+    const candle = cell?.blocker?.kind === "candle" ? cell.blocker : null;
+    if (candle && candle.timer !== undefined && candle.timer <= 0) candle.timer = Math.max(n, DEFAULT_CANDLE_BURN);
+  }
+  if (state.status === "lost") {
+    state.status = "playing";
+    state.lostBy = undefined;
+    state.stars = 0;
+  }
 }
 
 /** Подсказка: первый найденный ход. Сцена показывает её после 6 секунд бездействия. */

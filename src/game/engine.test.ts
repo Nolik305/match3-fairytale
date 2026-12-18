@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createRun, deliveryLanes, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle } from "./engine";
+import { createRun, deliveryLanes, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle, continueRun } from "./engine";
 import { createBoard, findMatches, hasPossibleMove, isDeliveryItem, isSolid, isSwappable, at } from "./board";
-import { BLOCKERS_NO_TILE, ITEMS } from "./constants";
+import { BLOCKERS_NO_TILE, DEFAULT_CANDLE_BURN, ITEMS } from "./constants";
 import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
 import { mulberry32 } from "./rng";
 import type { RunInput } from "./resume";
@@ -1744,6 +1744,140 @@ describe("объединение совпадений: короткий хвос
   });
 });
 
+describe("заклятая свеча", () => {
+  /**
+   * Поле со свечой на предсказуемом фоне: (1,2)↔(2,2) собирает линию четырёх,
+   * остальное пусто и без совпадений. Цели заведомо недостижимы, чтобы поражение
+   * наступало от фитиля, а не от пустого бюджета.
+   */
+  function candleRun(cells: [number, number][], timer: number, opts: { moves?: number; target?: number } = {}): RunState {
+    const run = createRun(
+      levelOf(5, 5, { moves: opts.moves ?? 10, objectives: [{ type: "score", target: opts.target ?? 1e9 }] }),
+      { seed: 3 },
+    );
+    run.board = boardOf(paint(base(5, 5), [[2, 0, "w"], [2, 1, "w"], [2, 3, "w"], [1, 2, "w"]]));
+    for (const [r, c] of cells) {
+      const cell = run.board.cells[r * run.board.cols + c]!;
+      cell.kind = null;
+      cell.special = null;
+      cell.blocker = { kind: "candle", layers: 1, timer };
+    }
+    return run;
+  }
+
+  const wick = (run: RunState, r: number, c: number) => at(run.board, r, c)?.blocker?.timer;
+  const ticks = (run: RunState) => run.events.filter((e) => e.t === "candleTick").length;
+
+  it("свеча держит клетку без фишки и считается плотной", () => {
+    const run = candleRun([[0, 4]], 6);
+    const cell = at(run.board, 0, 4)!;
+    expect(cell.kind).toBeNull();
+    expect(isSolid(cell)).toBe(true);
+  });
+
+  it("откатанный своп фитиль не тратит", () => {
+    const run = candleRun([[0, 4]], 6);
+    expect(swap(run, { r: 0, c: 0 }, { r: 0, c: 1 })).toBe(false);
+    expect(ticks(run)).toBe(0);
+    expect(wick(run, 0, 4)).toBe(6);
+  });
+
+  it("засчитанный ход снимает с фитиля ровно единицу", () => {
+    const run = candleRun([[0, 4]], 6);
+    expect(swap(run, { r: 1, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    expect(ticks(run)).toBe(1);
+    expect(wick(run, 0, 4)).toBe(5);
+  });
+
+  it("совпадение рядом гасит свечу и освобождает клетку", () => {
+    const run = candleRun([[2, 4]], 9);
+    expect(swap(run, { r: 1, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    const hit = run.events.find((e) => e.t === "blocker" && e.kind === "candle");
+    expect(hit && hit.t === "blocker" ? hit.destroyed : null).toBe(true);
+    expect(at(run.board, 2, 4)?.blocker).toBeNull();
+    expect(wick(run, 2, 4)).toBeUndefined();
+  });
+
+  it("молоток гасит свечу, не сжигая чужой ход", () => {
+    const run = candleRun([[0, 4]], 6);
+    expect(useBooster(run, "hammer", { r: 0, c: 4 })).toBe(true);
+    expect(run.movesLeft).toBe(10);
+    expect(ticks(run)).toBe(0);
+    expect(at(run.board, 0, 4)?.blocker).toBeNull();
+  });
+
+  it("сгоревшая свеча роняет забег раньше пустого бюджета", () => {
+    const run = candleRun([[0, 4]], 1);
+    expect(swap(run, { r: 1, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    expect(run.status).toBe("lost");
+    expect(run.lostBy).toBe("candle");
+    expect(run.movesLeft).toBe(9);
+    expect(run.events.some((e) => e.t === "lose" && e.reason === "candle")).toBe(true);
+  });
+
+  it("вторая свеча не прячет поражение: сгорела одна — забег кончен", () => {
+    const run = candleRun([[0, 4], [4, 0]], 3);
+    at(run.board, 0, 4)!.blocker!.timer = 1;
+    expect(swap(run, { r: 1, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    expect(run.lostBy).toBe("candle");
+    expect(wick(run, 4, 0)).toBe(2);
+  });
+
+  it("цель, закрытая тем же ходом, важнее сгоревшего фитиля", () => {
+    const run = candleRun([[0, 4]], 1, { target: 10 });
+    expect(swap(run, { r: 1, c: 2 }, { r: 2, c: 2 })).toBe(true);
+    expect(run.status).toBe("won");
+    expect(run.lostBy).toBeUndefined();
+    expect(run.stars).toBeGreaterThan(0);
+  });
+
+  it("покупка ходов разжигает сгоревшую свечу и возвращает забег в игру", () => {
+    const run = candleRun([[0, 4]], 1);
+    swap(run, { r: 1, c: 2 }, { r: 2, c: 2 });
+    expect(run.status).toBe("lost");
+    continueRun(run, 5);
+    expect(run.status).toBe("playing");
+    expect(run.lostBy).toBeUndefined();
+    expect(run.movesLeft).toBe(14);
+    expect(wick(run, 0, 4)).toBe(DEFAULT_CANDLE_BURN);
+  });
+
+  it("реплей по логу вводов возвращает и фитиль, и купленные ходы", () => {
+    // Фитиль заведомо переживает забег: проверяем не поражение от свечи, а то,
+    // что реплей доигрывает до конца купленные ходы и не сбивает таймеры.
+    const level = levelOf(7, 7, {
+      moves: 3,
+      objectives: [{ type: "collect", kind: "apple", count: 99 }],
+      blockers: [{ kind: "candle", cells: [[2, 2], [5, 5]], timer: 9 }],
+    });
+    const run = createRun(level, { seed: 21 });
+    expect(at(run.board, 2, 2)?.blocker).toEqual({ kind: "candle", layers: 1, timer: 9 });
+    const inputs: RunInput[] = [];
+    for (let i = 0; i < 3 && run.status === "playing"; i++) {
+      const pair = hint(run);
+      if (!pair) break;
+      swap(run, pair[0], pair[1]);
+      inputs.push({ t: "swap", a: pair[0], b: pair[1] });
+    }
+    expect(run.status).toBe("lost");
+    expect(run.lostBy).toBe("moves");
+    inputs.push({ t: "moves", n: 5 });
+    continueRun(run, 5);
+    expect(run.status).toBe("playing");
+
+    const digest = (r: RunState) =>
+      JSON.stringify({ cells: r.board.cells, movesLeft: r.movesLeft, status: r.status, score: r.score, lostBy: r.lostBy });
+    const fresh = createRun(level, { seed: 21 });
+    for (const it of inputs) {
+      if (it.t === "swap") swap(fresh, it.a, it.b);
+      else if (it.t === "moves") continueRun(fresh, it.n);
+    }
+    expect(fresh.status).toBe("playing");
+    // Дайджест включает клетки: фитили протикали в реплее одинаково с живым забегом.
+    expect(digest(fresh)).toBe(digest(run));
+  });
+});
+
 describe("возобновление забега: реплей по логу вводов", () => {
   it("тот же сид + те же вводы дают то же поле, счёт и остаток ходов", () => {
     const level = LEVELS[7];
@@ -1778,7 +1912,7 @@ describe("возобновление забега: реплей по логу в
     for (const it of inputs) {
       if (it.t === "swap") swap(fresh, it.a, it.b);
       else if (it.t === "booster") useBooster(fresh, it.kind, it.pos, it.second);
-      else fresh.movesLeft += it.n;
+      else continueRun(fresh, it.n);
       fresh.events.length = 0;
     }
     expect(digest(fresh)).toBe(before);

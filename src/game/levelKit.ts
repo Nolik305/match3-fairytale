@@ -105,8 +105,8 @@ export function diamondRing(radius: number): Cells {
   return diamond(radius).filter(([r, c]) => !core.has(`${r}:${c}`));
 }
 
-export function blocker(kind: BlockerKind, cells: Cells, layers?: number) {
-  return { kind, cells, layers };
+export function blocker(kind: BlockerKind, cells: Cells, layers?: number, timer?: number) {
+  return { kind, cells, layers, timer };
 }
 
 /** Ключ клетки: один формат на весь код, чтобы множества не разъезжались. */
@@ -126,8 +126,10 @@ export function allCells(rows = BOARD_ROWS, cols = BOARD_COLS): Cells {
 /**
  * Клетка-заглушка: фишка на ней не стоит и не падает. Генератор не вешает
  * второй блокер поверх заглушки и не ставит заглушку в шахту доставки.
+ * Свеча здесь же: поставленная в шахту, она перекрывала бы спуск груза, пока
+ * её не потушат.
  */
-export const SOLID_BLOCKERS: BlockerKind[] = ["stone", "chains", "crate"];
+export const SOLID_BLOCKERS: BlockerKind[] = ["stone", "chains", "crate", "candle"];
 
 export function isSolidBlocker(kind: BlockerKind): boolean {
   return SOLID_BLOCKERS.includes(kind);
@@ -321,9 +323,16 @@ export function checkStructure(level: LevelDef): string[] {
       if (taken.has(key)) problems.push(`${group.kind} поверх ${taken.get(key)} на ${key}`);
       taken.set(key, group.kind);
     }
-    if (group.kind === "ice" || group.kind === "bubble") {
+    if (group.kind === "ice" || group.kind === "bubble" || group.kind === "candle") {
       const dead = frozenDeadCells(group.cells, occupied);
       if (dead.length) problems.push(`${group.kind}: ${dead.length} без свободного соседа (${dead.slice(0, 3).map(cellKey).join(", ")})`);
+    }
+    // Свеча обязана быть гасимой и успевать сгореть в бюджете: фитиль длиннее
+    // хода уровня — это молча отключённая механика, а короче трёх ходов — лотерея.
+    if (group.kind === "candle") {
+      const timer = group.timer ?? 0;
+      if (timer < 3) problems.push(`свеча: фитиль ${timer} — гаснет раньше, чем игрок доберётся`);
+      else if (timer >= level.moves) problems.push(`свеча: фитиль ${timer} не короче бюджета ${level.moves} — угрозы нет`);
     }
   }
 

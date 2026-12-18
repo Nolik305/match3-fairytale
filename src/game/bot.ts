@@ -1,6 +1,6 @@
 import { createRun, deliveryLanes, objectiveTarget, swap } from "./engine";
 import { inBounds, isDeliveryItem } from "./board";
-import type { GameEvent, LevelDef, Pos, RunState } from "./types";
+import type { GameEvent, LevelDef, LoseReason, Pos, RunState } from "./types";
 
 /**
  * Жадный бот-игрок: ближайший офлайн-аналог «среднего» прохода. Тот же код
@@ -103,6 +103,7 @@ function value(run: RunState, events: GameEvent[], lanes: number[], rows: Map<nu
   let items = 0;
   let delivered = 0;
   let score = 0;
+  let candles = 0;
   for (const e of events) {
     if (e.t === "clear") {
       cleared += e.cells.length;
@@ -117,6 +118,7 @@ function value(run: RunState, events: GameEvent[], lanes: number[], rows: Map<nu
     else if (e.t === "item") items++;
     else if (e.t === "delivery") delivered++;
     else if (e.t === "score") score += e.delta;
+    if (e.t === "blocker" && e.kind === "candle" && e.destroyed) candles++;
   }
   return (
     progress(run) * 5 +
@@ -128,6 +130,10 @@ function value(run: RunState, events: GameEvent[], lanes: number[], rows: Map<nu
     delivered * 6 +
     inLane * 1.2 +
     laneDepth(run, lanes) * 0.1 +
+    // Свеча не цель, а часы: недотушенная стоит всего забега, поэтому её тушение
+    // перевешивает любое совпадение. Без этого бот играет слепую игру и приёмка
+    // меряет не дизайн, а равнодушие proxy-игрока.
+    candles * 2.2 +
     score / 30000
   );
 }
@@ -164,6 +170,8 @@ export interface BotGame {
   spent: number;
   /** Доля каждой цели на момент конца забега — по ней подгоняются нагрузки. */
   goals: { label: string; done: number; target: number }[];
+  /** Чем кончился забег: свеча сгорела раньше пустого бюджета ходов. */
+  lostBy?: LoseReason;
   score: number;
   bestCascade: number;
   specials: number;
@@ -190,6 +198,7 @@ export function playLevel(level: LevelDef, seed: number): BotGame {
     won: run.status === "won",
     stars: run.stars,
     spent: level.moves - run.movesLeft,
+    lostBy: run.lostBy,
     goals: run.objectives.map((o) => ({
       label: o.objective.type,
       done: o.objective.type === "score" ? Math.min(run.score, objectiveTarget(o.objective)) : o.done,
@@ -218,12 +227,16 @@ export interface BotAudit extends BotGame {
 /**
  * Замер уровня по пулу сидов. Возвращает только выигравшие забеги: непроходимость —
  * это провал дизайна, а не точка на шкале, и она считается отдельно через winRate.
+ * `burned` — чем кончились проигранные забеги: свеча крадёт победу по своей причине,
+ * и это отдельный диагноз, а не «не хватило ходов».
  */
-export function auditSeeds(level: LevelDef, seeds: readonly number[]): { wins: BotAudit[]; winRate: number } {
+export function auditSeeds(level: LevelDef, seeds: readonly number[]): { wins: BotAudit[]; winRate: number; burned: number } {
   const wins: BotAudit[] = [];
+  let burned = 0;
   for (const seed of seeds) {
     const game = playLevel(level, seed);
     if (game.won) wins.push({ ...game, seed });
+    else if (game.lostBy === "candle") burned++;
   }
-  return { wins, winRate: wins.length / seeds.length };
+  return { wins, winRate: wins.length / seeds.length, burned };
 }

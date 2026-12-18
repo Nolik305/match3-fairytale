@@ -76,6 +76,7 @@ export const BLOCKER_TEXTURES: Record<BlockerKind, string[]> = {
   stone: ["bl_stone"],
   slime: ["bl_slime"],
   bubble: ["bl_bubble"],
+  candle: ["bl_candle", "bl_candle_low"],
 };
 
 export const BLOCKER_LABEL: Record<BlockerKind, string> = {
@@ -86,6 +87,7 @@ export const BLOCKER_LABEL: Record<BlockerKind, string> = {
   stone: "Камень",
   slime: "Слизь",
   bubble: "Пузырь",
+  candle: "Свеча",
 };
 
 /**
@@ -95,7 +97,14 @@ export const BLOCKER_LABEL: Record<BlockerKind, string> = {
  */
 export const BLOCKERS_NEED_BLAST: BlockerKind[] = ["chains"];
 
-export const BLOCKERS_NO_TILE: BlockerKind[] = ["chains", "crate", "stone"];
+export const BLOCKERS_NO_TILE: BlockerKind[] = ["chains", "crate", "stone", "candle"];
+
+/**
+ * Свеча горит ровно столько ходов, сколько ей выставлено в уровне: −1 за каждый
+ * потраченный ход. Тикает только за ход — откатанный своп и бустеры не тратят
+ * фитиль, иначе свеча съела бы бесплатные действия.
+ */
+export const DEFAULT_CANDLE_BURN = 8;
 
 export const SCORE = {
   tile: 60,

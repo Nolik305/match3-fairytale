@@ -5,12 +5,14 @@ export const BOARD_COLS = 7;
 
 export type TileKind = "apple" | "crown" | "mirror" | "key" | "potion" | "wand" | "rose";
 export type SpecialKind = "rocketH" | "rocketV" | "bomb" | "prism" | "super" | "star";
-export type BlockerKind = "lock" | "ice" | "chains" | "crate" | "stone" | "slime" | "bubble";
+export type BlockerKind = "lock" | "ice" | "chains" | "crate" | "stone" | "slime" | "bubble" | "candle";
 export type ItemKind = "mushroom" | "honey" | "lantern" | "acorn" | "egg";
 
 export interface Blocker {
   kind: BlockerKind;
   layers: number;
+  /** Тика свечи: −1 за каждый потраченный ход, нуль сжигает забег. */
+  timer?: number;
 }
 
 export interface Item {
@@ -52,7 +54,7 @@ export interface LevelDef {
   moves: number;
   kinds: TileKind[];
   objectives: Objective[];
-  blockers?: { kind: BlockerKind; cells: [number, number][]; layers?: number }[];
+  blockers?: { kind: BlockerKind; cells: [number, number][]; layers?: number; timer?: number }[];
   items?: { kind: ItemKind; cells: [number, number][]; layers?: number }[];
   exits?: number[];
   slime?: { perMove: number };
@@ -75,10 +77,14 @@ export type GameEvent =
   | { t: "score"; delta: number; at: Pos }
   | { t: "combo"; level: number }
   | { t: "slimeSpread"; pos: Pos }
+  | { t: "candleTick"; pos: Pos; timer: number }
   | { t: "shuffle"; cells: Pos[] }
   | { t: "booster"; kind: BoosterKind; pos: Pos }
   | { t: "win" }
-  | { t: "lose" };
+  | { t: "lose"; reason: LoseReason };
+
+/** Поражение наступает либо от хода, либо от свечи: лист итога обязан объяснить почему. */
+export type LoseReason = "moves" | "candle";
 
 export type BoosterKind = "hammer" | "swap" | "shuffle" | "moves" | "preRocket" | "preBomb" | "prePrism";
 
@@ -91,6 +97,8 @@ export interface RunState {
   objectives: ObjectiveState[];
   events: GameEvent[];
   status: "playing" | "won" | "lost";
+  /** Чем кончился забег: нужна сцена (баннер) и лист итога («Свеча догорела»). */
+  lostBy?: LoseReason;
   stars: number;
   rng: Rng;
 }

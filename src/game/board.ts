@@ -1,5 +1,5 @@
-import { BLOCKERS_NO_TILE, ITEMS } from "./constants";
-import type { Board, Cell, ItemKind, LevelDef, Pos, TileKind } from "./types";
+import { BLOCKERS_NO_TILE, DEFAULT_CANDLE_BURN, ITEMS } from "./constants";
+import type { Blocker, BlockerKind, Board, Cell, ItemKind, LevelDef, Pos, TileKind } from "./types";
 import type { Rng } from "./rng";
 
 export function idx(board: Board, r: number, c: number): number {
@@ -149,6 +149,15 @@ function placeItems(board: Board, level: LevelDef): void {
   }
 }
 
+/**
+ * Свеча — блокер без фишки, но с фитилём: таймер живёт на клетке и переживает
+ * гравитацию (клетка-то статичная). У остальных видов таймера нет.
+ */
+function makeBlocker(kind: BlockerKind, layers: number, timer?: number): Blocker {
+  const burn = kind === "candle" ? timer ?? DEFAULT_CANDLE_BURN : undefined;
+  return burn === undefined ? { kind, layers } : { kind, layers, timer: burn };
+}
+
 export function createBoard(level: LevelDef, rng: Rng): Board {
   const board: Board = {
     rows: level.rows,
@@ -183,7 +192,7 @@ export function createBoard(level: LevelDef, rng: Rng): Board {
           id: board.nextId++,
           kind: null,
           special: null,
-          blocker: { kind: spec.kind, layers },
+          blocker: makeBlocker(spec.kind, layers, spec.timer),
           immutable: spec.kind === "stone",
           item: null,
         };

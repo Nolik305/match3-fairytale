@@ -142,51 +142,51 @@ export const GENERATED_LEVELS: LevelDef[] = [
   // приёмка: победа 88%, бюджет 36%, ★3
   {"id":120,"chapter":3,"name":"Грибная поляна","rows":9,"cols":7,"moves":33,"kinds":["apple","crown","mirror","key","potion","wand"],"objectives":[{"type":"item","kind":"lantern","count":4},{"type":"blocker","kind":"ice","count":6}],"blockers":[{"kind":"ice","cells":[[1,3],[2,2],[2,3],[2,4],[3,2],[3,4],[3,5],[4,1],[4,5],[4,6],[5,1],[5,2],[5,5],[6,2],[6,3],[6,4],[7,3]],"layers":2}],"items":[{"kind":"lantern","cells":[[4,0],[5,4],[0,5],[0,1],[3,1]],"layers":3}]},
   // ── глава 4 ──
-  // слот 16 · crate ×15·2 сл. — шахматка
-  // приёмка: победа 38%, бюджет 58%, ★3
-  {"id":121,"chapter":4,"name":"Лавовая жила","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"crate","count":6},{"type":"collect","kind":"key","count":38},{"type":"score","target":32400}],"blockers":[{"kind":"crate","cells":[[0,0],[0,2],[0,4],[0,6],[1,1],[1,3],[1,5],[2,0],[2,2],[2,4],[2,6],[3,1],[3,3],[3,5],[4,0]],"layers":2}]},
-  // слот 17 · доставка acorn шахта 3 · lock ×11·2 сл. — ромб без сердцевины
-  // приёмка: победа 75%, бюджет 44%, ★3
-  {"id":122,"chapter":4,"name":"Норка ящерицы","rows":9,"cols":7,"moves":34,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"lock","count":5}],"blockers":[{"kind":"lock","cells":[[1,3],[2,2],[2,3],[2,4],[3,1],[3,2],[3,4],[3,5],[4,0],[4,1],[4,5]],"layers":2}],"items":[{"kind":"acorn","cells":[[0,3]],"layers":1}],"exits":[3]},
-  // слот 18 · доставка acorn шахта 3 · lock ×12·2 сл. — россыпь
-  // приёмка: победа 38%, бюджет 76%, ★2
-  {"id":123,"chapter":4,"name":"Кристальный ход","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"lock","count":6},{"type":"collect","kind":"apple","count":49}],"blockers":[{"kind":"lock","cells":[[0,4],[4,4],[0,6],[6,4],[5,6],[5,2],[6,3],[8,5],[7,3],[0,5],[4,2],[8,2]],"layers":2}],"items":[{"kind":"acorn","cells":[[0,3]],"layers":1}],"exits":[3]},
-  // слот 19 · stone ×4 — шахматка
-  // приёмка: победа 63%, бюджет 62%, ★3
-  {"id":124,"chapter":4,"name":"Драконье гнездо","rows":9,"cols":7,"moves":37,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"collect","kind":"rose","count":38},{"type":"score","target":32000}],"blockers":[{"kind":"stone","cells":[[0,1],[0,3],[0,5],[1,0]]}]},
-  // слот 20 · stone ×4 — шахматка · chains ×5 — колонны
-  // приёмка: победа 50%, бюджет 82%, ★1
-  {"id":125,"chapter":4,"name":"Шахта под горой","rows":9,"cols":7,"moves":39,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"chains","count":5},{"type":"collect","kind":"potion","count":61}],"blockers":[{"kind":"stone","cells":[[0,0],[0,2],[0,4],[0,6]]},{"kind":"chains","cells":[[1,0],[2,0],[3,0],[4,0],[5,0]]}]},
-  // слот 21 · доставка acorn шахта 1 · stone ×5 — полосы · lock ×11·2 сл. — плашка
-  // приёмка: победа 50%, бюджет 83%, ★1
-  {"id":126,"chapter":4,"name":"Котёл с золой","rows":9,"cols":7,"moves":36,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"lock","count":5},{"type":"collect","kind":"rose","count":45}],"blockers":[{"kind":"stone","cells":[[8,0],[8,2],[8,3],[8,4],[8,5]]},{"kind":"lock","cells":[[2,1],[2,2],[2,3],[2,4],[3,1],[3,2],[3,3],[3,4],[4,1],[4,2],[4,3]],"layers":2}],"items":[{"kind":"acorn","cells":[[0,1]],"layers":1}],"exits":[1]},
-  // слот 22 · доставка acorn шахта 4
-  // приёмка: победа 25%, бюджет 72%, ★2
-  {"id":127,"chapter":4,"name":"Тлеющий свод","rows":9,"cols":7,"moves":36,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"collect","kind":"key","count":59}],"items":[{"kind":"acorn","cells":[[0,4]],"layers":1}],"exits":[4]},
-  // слот 23 · доставка acorn шахта 3 · crate ×18·2 сл. — колонны · lock ×12·2 сл. — ромб без сердцевины
+  // слот 16 · crate ×15·2 сл. — шахматка · свечи ×2 — фитиль 23/13
+  // приёмка: победа 38%, бюджет 89%, ★1
+  {"id":121,"chapter":4,"name":"Лавовая жила","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"crate","count":7},{"type":"collect","kind":"rose","count":46},{"type":"score","target":41000}],"blockers":[{"kind":"crate","cells":[[0,0],[0,2],[0,4],[0,6],[1,1],[1,3],[1,5],[2,0],[2,2],[2,4],[2,6],[3,1],[3,3],[3,5],[4,0]],"layers":2},{"kind":"candle","cells":[[4,5]],"layers":1,"timer":23},{"kind":"candle","cells":[[8,2]],"layers":1,"timer":13}]},
+  // слот 17 · доставка acorn шахта 5 · stone ×4 — боковины · свечи ×2 — фитиль 22/13
+  // приёмка: победа 75%, бюджет 68%, ★2
+  {"id":122,"chapter":4,"name":"Норка ящерицы","rows":9,"cols":7,"moves":37,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"collect","kind":"apple","count":45}],"blockers":[{"kind":"stone","cells":[[0,0],[1,0],[2,0],[3,0]]},{"kind":"candle","cells":[[8,6]],"layers":1,"timer":22},{"kind":"candle","cells":[[4,2]],"layers":1,"timer":13}],"items":[{"kind":"acorn","cells":[[0,5]],"layers":1}],"exits":[5]},
+  // слот 18 · доставка acorn шахта 3 · lock ×12·2 сл. — россыпь · свечи ×2 — фитиль 23/13
+  // приёмка: победа 50%, бюджет 68%, ★2
+  {"id":123,"chapter":4,"name":"Кристальный ход","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"lock","count":6},{"type":"collect","kind":"key","count":48}],"blockers":[{"kind":"lock","cells":[[0,4],[4,4],[0,6],[6,4],[5,6],[5,2],[6,3],[8,5],[7,3],[0,5],[4,2],[8,2]],"layers":2},{"kind":"candle","cells":[[3,5]],"layers":1,"timer":23},{"kind":"candle","cells":[[3,2]],"layers":1,"timer":13}],"items":[{"kind":"acorn","cells":[[0,3]],"layers":1}],"exits":[3]},
+  // слот 19 · stone ×4 — шахматка · свечи ×2 — фитиль 22/13
+  // приёмка: победа 75%, бюджет 57%, ★3
+  {"id":124,"chapter":4,"name":"Драконье гнездо","rows":9,"cols":7,"moves":37,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"collect","kind":"mirror","count":38},{"type":"score","target":32000}],"blockers":[{"kind":"stone","cells":[[0,1],[0,3],[0,5],[1,0]]},{"kind":"candle","cells":[[7,6]],"layers":1,"timer":22},{"kind":"candle","cells":[[2,2]],"layers":1,"timer":13}]},
+  // слот 20 · stone ×4 — шахматка · chains ×5 — колонны · свечи ×2 — фитиль 23/14
+  // приёмка: победа 75%, бюджет 59%, ★3
+  {"id":125,"chapter":4,"name":"Шахта под горой","rows":9,"cols":7,"moves":39,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"chains","count":4},{"type":"collect","kind":"apple","count":58}],"blockers":[{"kind":"stone","cells":[[0,0],[0,2],[0,4],[0,6]]},{"kind":"chains","cells":[[1,0],[2,0],[3,0],[4,0],[5,0]]},{"kind":"candle","cells":[[6,5]],"layers":1,"timer":23},{"kind":"candle","cells":[[2,1]],"layers":1,"timer":14}]},
+  // слот 21 · доставка acorn шахта 2 · slime ×13·2 сл. — полосы · свечи ×2 — фитиль 23/13
+  // приёмка: победа 75%, бюджет 39%, ★3
+  {"id":126,"chapter":4,"name":"Котёл с золой","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"slime","count":34}],"blockers":[{"kind":"slime","cells":[[0,0],[0,1],[0,3],[0,4],[0,5],[0,6],[6,0],[6,1],[6,2],[6,3],[6,4],[6,5],[6,6]],"layers":2},{"kind":"candle","cells":[[3,6]],"layers":1,"timer":23},{"kind":"candle","cells":[[1,0]],"layers":1,"timer":13}],"items":[{"kind":"acorn","cells":[[0,2]],"layers":1}],"exits":[2],"slime":{"perMove":3}},
+  // слот 22 · доставка acorn шахта 4 · свечи ×2 — фитиль 22/13
+  // приёмка: победа 75%, бюджет 58%, ★3, свеча сожгла 1 забегов из замера
+  {"id":127,"chapter":4,"name":"Тлеющий свод","rows":9,"cols":7,"moves":36,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"collect","kind":"potion","count":44}],"blockers":[{"kind":"candle","cells":[[6,3]],"layers":1,"timer":22},{"kind":"candle","cells":[[8,0]],"layers":1,"timer":13}],"items":[{"kind":"acorn","cells":[[0,4]],"layers":1}],"exits":[4]},
+  // слот 23 · доставка acorn шахта 3 · crate ×18·2 сл. — колонны · lock ×10·2 сл. — ромб без сердцевины
   // приёмка: победа 50%, бюджет 68%, ★2
   {"id":128,"chapter":4,"name":"Клад под камнем","rows":9,"cols":7,"moves":37,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"crate","count":18}],"blockers":[{"kind":"crate","cells":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0],[0,4],[1,4],[2,4],[3,4],[4,4],[5,4],[6,4],[7,4],[8,4]],"layers":2}],"items":[{"kind":"acorn","cells":[[0,3]],"layers":1}],"exits":[3]},
-  // слот 24 · stone ×3 — полосы
-  // приёмка: победа 75%, бюджет 68%, ★2
-  {"id":129,"chapter":4,"name":"Зубастая пасть","rows":9,"cols":7,"moves":37,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"collect","kind":"wand","count":37},{"type":"score","target":32800}],"blockers":[{"kind":"stone","cells":[[1,0],[1,6],[5,0]]}]},
-  // слот 25 · доставка acorn шахта 3 · slime ×18·2 сл. — ромб без сердцевины
-  // приёмка: победа 63%, бюджет 68%, ★2
-  {"id":130,"chapter":4,"name":"Серая глина","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"slime","count":40},{"type":"collect","kind":"rose","count":55}],"blockers":[{"kind":"slime","cells":[[1,3],[2,2],[2,3],[2,4],[3,1],[3,2],[3,4],[3,5],[4,0],[4,1],[4,5],[4,6],[5,1],[5,2],[5,4],[5,5],[6,2],[6,3]],"layers":2}],"items":[{"kind":"acorn","cells":[[0,3]],"layers":1}],"exits":[3],"slime":{"perMove":3}},
-  // слот 26 · slime ×20·2 сл. — рамка
-  // приёмка: победа 38%, бюджет 83%, ★1
-  {"id":131,"chapter":4,"name":"Провал","rows":9,"cols":7,"moves":36,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"slime","count":29},{"type":"collect","kind":"apple","count":37},{"type":"score","target":32000}],"blockers":[{"kind":"slime","cells":[[0,0],[0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[1,0],[1,6],[2,0],[2,6],[3,0],[3,6],[4,0],[4,6],[5,0],[5,6],[6,0],[6,6],[7,0]],"layers":2}],"slime":{"perMove":3}},
-  // слот 27 · ice ×20·2 сл. — ромб без сердцевины · lock ×10·2 сл. — колонны
-  // приёмка: победа 75%, бюджет 72%, ★2
-  {"id":132,"chapter":4,"name":"Угольная копь","rows":9,"cols":7,"moves":39,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"ice","count":8},{"type":"blocker","kind":"lock","count":5},{"type":"collect","kind":"wand","count":49}],"blockers":[{"kind":"ice","cells":[[1,3],[2,2],[2,4],[3,1],[3,4],[3,5],[4,0],[4,5],[4,6],[5,1],[5,4],[5,5],[6,2],[6,4],[7,3]],"layers":2},{"kind":"lock","cells":[[0,3],[3,3],[4,3],[5,3],[8,3],[0,2],[1,2],[4,2],[7,2],[8,2]],"layers":2}]},
-  // слот 28 · ice ×25·2 сл. — ромб
-  // приёмка: победа 25%, бюджет 61%, ★3
-  {"id":133,"chapter":4,"name":"Пещера эха","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"ice","count":5},{"type":"collect","kind":"potion","count":52},{"type":"score","target":42500}],"blockers":[{"kind":"ice","cells":[[1,3],[2,2],[2,4],[3,1],[3,5],[4,0],[4,6],[5,1],[5,5],[6,2],[6,4],[7,3]],"layers":2}]},
-  // слот 29 · chains ×6 — россыпь · slime ×17·2 сл. — ромб без сердцевины
-  // приёмка: победа 63%, бюджет 63%, ★3
-  {"id":134,"chapter":4,"name":"Раскалённый замок","rows":9,"cols":7,"moves":40,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"slime","count":31},{"type":"blocker","kind":"chains","count":4},{"type":"collect","kind":"rose","count":54}],"blockers":[{"kind":"chains","cells":[[5,5],[0,3],[4,3],[0,2],[2,2],[6,4]]},{"kind":"slime","cells":[[1,3],[2,3],[2,4],[3,1],[3,2],[3,4],[3,5],[4,0],[4,1],[4,5],[4,6],[5,1],[5,2],[5,4],[6,2],[6,3],[7,3]],"layers":2}],"slime":{"perMove":3}},
-  // слот 30 · slime ×18·2 сл. — ромб · lock ×13·2 сл. — боковины
-  // приёмка: победа 75%, бюджет 63%, ★3
-  {"id":135,"chapter":4,"name":"Жерло","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"slime","count":33},{"type":"blocker","kind":"lock","count":6},{"type":"collect","kind":"rose","count":49}],"blockers":[{"kind":"slime","cells":[[1,3],[2,2],[2,3],[2,4],[3,1],[3,2],[3,3],[3,4],[3,5],[4,0],[4,1],[4,2],[4,3],[4,4],[4,5],[4,6],[5,1],[5,2]],"layers":2},{"kind":"lock","cells":[[0,0],[1,0],[2,0],[3,0],[5,0],[6,0],[7,0],[8,0],[0,6],[1,6],[2,6],[3,6],[5,6]],"layers":2}],"slime":{"perMove":3}},
+  // слот 24 · stone ×3 — полосы · свечи ×3 — фитиль 22/18/13
+  // приёмка: победа 63%, бюджет 70%, ★2
+  {"id":129,"chapter":4,"name":"Зубастая пасть","rows":9,"cols":7,"moves":37,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"collect","kind":"rose","count":40},{"type":"score","target":32800}],"blockers":[{"kind":"stone","cells":[[1,0],[1,6],[5,0]]},{"kind":"candle","cells":[[1,3]],"layers":1,"timer":22},{"kind":"candle","cells":[[6,2]],"layers":1,"timer":18},{"kind":"candle","cells":[[3,0]],"layers":1,"timer":13}]},
+  // слот 25 · доставка acorn шахта 3 · slime ×18·2 сл. — ромб без сердцевины · свечи ×3 — фитиль 23/18/13
+  // приёмка: победа 63%, бюджет 53%, ★3, свеча сожгла 2 забегов из замера
+  {"id":130,"chapter":4,"name":"Серая глина","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"slime","count":33},{"type":"collect","kind":"potion","count":46}],"blockers":[{"kind":"slime","cells":[[1,3],[2,2],[2,3],[2,4],[3,1],[3,2],[3,4],[3,5],[4,0],[4,1],[4,5],[4,6],[5,1],[5,2],[5,4],[5,5],[6,2],[6,3]],"layers":2},{"kind":"candle","cells":[[0,6]],"layers":1,"timer":23},{"kind":"candle","cells":[[2,6]],"layers":1,"timer":18},{"kind":"candle","cells":[[6,6]],"layers":1,"timer":13}],"items":[{"kind":"acorn","cells":[[0,3]],"layers":1}],"exits":[3],"slime":{"perMove":3}},
+  // слот 26 · slime ×20·2 сл. — ромб без сердцевины · свечи ×3 — фитиль 23/19/14
+  // приёмка: победа 38%, бюджет 67%, ★2
+  {"id":131,"chapter":4,"name":"Провал","rows":9,"cols":7,"moves":39,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"slime","count":36},{"type":"collect","kind":"apple","count":50},{"type":"score","target":43500}],"blockers":[{"kind":"slime","cells":[[1,3],[2,2],[2,3],[2,4],[3,1],[3,2],[3,4],[3,5],[4,0],[4,1],[4,5],[4,6],[5,1],[5,2],[5,4],[5,5],[6,2],[6,3],[6,4],[7,3]],"layers":2},{"kind":"candle","cells":[[6,0]],"layers":1,"timer":23},{"kind":"candle","cells":[[1,1]],"layers":1,"timer":19},{"kind":"candle","cells":[[3,3]],"layers":1,"timer":14}],"slime":{"perMove":3}},
+  // слот 27 · crate ×19·2 сл. — россыпь · chains ×6 — ромб · свечи ×3 — фитиль 23/18/13
+  // приёмка: победа 25%, бюджет 47%, ★3, свеча сожгла 6 забегов из замера
+  {"id":132,"chapter":4,"name":"Угольная копь","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"crate","count":11},{"type":"blocker","kind":"chains","count":5}],"blockers":[{"kind":"crate","cells":[[2,5],[0,2],[4,3],[2,0],[3,2],[1,1],[6,1],[7,0],[6,3],[4,6],[5,5],[0,5],[2,3],[1,0],[4,2],[8,2],[8,5],[8,4],[2,4]],"layers":2},{"kind":"chains","cells":[[1,3],[2,2],[3,1],[3,3],[3,4],[3,5]]},{"kind":"candle","cells":[[3,6]],"layers":1,"timer":23},{"kind":"candle","cells":[[8,1]],"layers":1,"timer":18},{"kind":"candle","cells":[[3,0]],"layers":1,"timer":13}]},
+  // слот 28 · доставка acorn шахта 2 · lock ×13·2 сл. — ромб · ice ×3·2 сл. — плашка · свечи ×3 — фитиль 23/19/14
+  // приёмка: победа 25%, бюджет 72%, ★2, свеча сожгла 5 забегов из замера
+  {"id":133,"chapter":4,"name":"Пещера эха","rows":9,"cols":7,"moves":39,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"item","kind":"acorn","count":1},{"type":"blocker","kind":"lock","count":6},{"type":"blocker","kind":"ice","count":2}],"blockers":[{"kind":"lock","cells":[[1,3],[2,2],[2,3],[2,4],[3,1],[3,2],[3,3],[3,4],[3,5],[4,0],[4,1],[4,2],[4,3]],"layers":2},{"kind":"ice","cells":[[2,0],[2,1]],"layers":2},{"kind":"candle","cells":[[5,6]],"layers":1,"timer":23},{"kind":"candle","cells":[[1,4]],"layers":1,"timer":19},{"kind":"candle","cells":[[0,6]],"layers":1,"timer":14}],"items":[{"kind":"acorn","cells":[[0,2]],"layers":1}],"exits":[2]},
+  // слот 29 · chains ×6 — россыпь · slime ×17·2 сл. — ромб без сердцевины · свечи ×3 — фитиль 24/19/14
+  // приёмка: победа 75%, бюджет 73%, ★2
+  {"id":134,"chapter":4,"name":"Раскалённый замок","rows":9,"cols":7,"moves":40,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"slime","count":31},{"type":"blocker","kind":"chains","count":5},{"type":"collect","kind":"wand","count":51}],"blockers":[{"kind":"chains","cells":[[5,5],[0,3],[4,3],[0,2],[2,2],[6,4]]},{"kind":"slime","cells":[[1,3],[2,3],[2,4],[3,1],[3,2],[3,4],[3,5],[4,0],[4,1],[4,5],[4,6],[5,1],[5,2],[5,4],[6,2],[6,3],[7,3]],"layers":2},{"kind":"candle","cells":[[2,6]],"layers":1,"timer":24},{"kind":"candle","cells":[[5,6]],"layers":1,"timer":19},{"kind":"candle","cells":[[6,0]],"layers":1,"timer":14}],"slime":{"perMove":3}},
+  // слот 30 · slime ×18·2 сл. — ромб · lock ×10·2 сл. — боковины
+  // приёмка: победа 75%, бюджет 55%, ★3
+  {"id":135,"chapter":4,"name":"Жерло","rows":9,"cols":7,"moves":38,"kinds":["apple","mirror","key","potion","wand","rose"],"objectives":[{"type":"blocker","kind":"slime","count":33},{"type":"blocker","kind":"lock","count":5},{"type":"collect","kind":"key","count":47}],"blockers":[{"kind":"slime","cells":[[1,3],[2,2],[2,3],[2,4],[3,1],[3,2],[3,3],[3,4],[3,5],[4,0],[4,1],[4,2],[4,3],[4,4],[4,5],[4,6],[5,1],[5,2]],"layers":2},{"kind":"lock","cells":[[0,0],[1,0],[2,0],[3,0],[5,0],[6,0],[7,0],[8,0],[0,6],[1,6]],"layers":2}],"slime":{"perMove":3}},
   // ── глава 5 ──
   // слот 16 · доставка acorn шахта 4 · chains ×3·2 сл. — плашка · ice ×16·2 сл. — боковины
   // приёмка: победа 50%, бюджет 69%, ★2

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRun, deliveryLanes, hint, objectiveProgress, starThresholds, swap, useBooster } from "./engine";
 import { at, canSwapCells, createBoard, findMatches, isDeliveryItem, isSolid, isSwappable } from "./board";
-import { cascadeMultiplier, ITEMS, SCORE } from "./constants";
+import { BLOCKERS_NO_TILE, cascadeMultiplier, ITEMS, SCORE } from "./constants";
 import { blastOf, comboOf, shapeForGroup } from "./specials";
 import { mulberry32 } from "./rng";
 import { LEVELS } from "./levels";
@@ -1110,8 +1110,9 @@ describe("детерминизм и целостность событий", () =
             if (grid[k] === null) grid[k] = e.id;
             else if (grid[k] !== e.id) bad.push(`${level.id}: спецфишка выросла в чужой клетке ${key(e.pos)}`);
           } else if (e.t === "blocker" || e.t === "item") {
-            // Ящик и цепи освобождают клетку целиком; под льдом и замком фишка живёт.
-            const empty = e.t === "blocker" ? e.kind === "crate" || e.kind === "chains" : e.destroyed;
+            // Клетка без фишки под блокером (ящик, цепи, свеча) при разрушении
+            // пустеет целиком; под льдом и замком фишка живёт.
+            const empty = e.t === "blocker" ? BLOCKERS_NO_TILE.includes(e.kind) : e.destroyed;
             if (e.destroyed && empty) grid[index(e.pos)] = null;
           }
         }
