@@ -92,73 +92,78 @@ const SHEETS = [
     group: "icons",
   },
   {
-    // Декор карты живёт только в DOM, атлас Phaser ему не нужен: <img> по URL.
-    // grounded — сажать в землю: контактная тень и град цвета под фон главы.
-    file: "decor_garden.png",
-    cols: 4,
-    rows: 2,
-    size: 160,
-    names: [
-      "dc_tree", "dc_rose", "dc_lantern", "dc_shroom",
-      "dc_fence", "dc_fountain", "dc_willow", "dc_arch",
-    ],
-    group: "decor",
-    atlas: false,
-    grounded: true,
-  },
-  {
-    file: "decor_tower.png",
-    cols: 4,
-    rows: 2,
-    size: 160,
-    names: [
-      "dc2_turret", "dc2_banner", "dc2_topiary", "dc2_rail",
-      "dc2_crate", "dc2_mirror", "dc2_throne", "dc2_swing",
-    ],
-    group: "decor",
-    atlas: false,
-    grounded: true,
-  },
-  {
-    file: "decor_forest.png",
-    cols: 4,
-    rows: 2,
-    size: 160,
-    names: [
-      "dc3_pine", "dc3_cabin", "dc3_stump", "dc3_fire",
-      "dc3_fence", "dc3_rock", "dc3_logs", "dc3_bridge",
-    ],
-    group: "decor",
-    atlas: false,
-    grounded: true,
-  },
-  {
-    file: "decor_cave.png",
-    cols: 4,
-    rows: 2,
-    size: 160,
-    names: [
-      "dc4_crystal", "dc4_stalag", "dc4_skull", "dc4_treasure",
-      "dc4_torch", "dc4_egg", "dc4_chest", "dc4_rubble",
-    ],
-    group: "decor",
-    atlas: false,
-    grounded: true,
-  },
-  {
-    file: "decor_shadow.png",
-    cols: 4,
-    rows: 2,
-    size: 160,
-    names: [
-      "dc5_tower", "dc5_gargoyle", "dc5_crystal", "dc5_tree",
-      "dc5_portal", "dc5_well", "dc5_banner", "dc5_arch",
-    ],
+    // Русские чудища по обочине тропы: по одному на главу, живут в DOM-карте.
+    file: "monsters.png",
+    cols: 5,
+    rows: 1,
+    size: 176,
+    names: ["mo_vodyanoy", "mo_soloy", "mo_kikimora", "mo_gorynych", "mo_likho"],
     group: "decor",
     atlas: false,
     grounded: true,
   },
 ];
+
+/**
+ * Тонировка чудища под палитру его главы: средний тон/насыщенность/светлота
+ * замера (tools/out/style-fit.mjs) сверяются со средним декором главы. Тёплые
+ * пиксели доворачиваются к тону главы (pull), остальные параметры — множитель
+ * насыщенности и градиент светлоты. Водяной и Горыныч уже сидят в палитре глав
+ * 1 и 4, поэтому их здесь нет.
+ */
+const TINTS = {
+  // Башня: серо-зелёный птичий силуэт против насыщенного камня — поднять цвет и свет.
+  mo_soloy: { hue: 8, sat: 4, litMul: 0.5, litAdd: 0.26 },
+  // Лес: kikimora темнее и тусклее соснового декора — поднять свет и цвет.
+  mo_kikimora: { hue: 10, sat: 1.5, litMul: 0.68, litAdd: 0.13 },
+  // Замок теней: тёплое лихо против холодного фиолетового камня — довернуть тон.
+  mo_likho: { pull: 230, sat: 1.4, litMul: 0.62, litAdd: 0.15 },
+};
+
+const rgbToHsl = (r, g, b) => {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn;
+  const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  let h = 0;
+  if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (mx === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+  return [h * 360, s, l];
+};
+
+const hslToRgb = (h, s, l) => {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  const [r, g, b] =
+    hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x] : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x];
+  const m = l - c / 2;
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+};
+
+function tintSprite(png, t) {
+  const { width: w, height: h, data } = png;
+  for (let i = 0; i < w * h; i++) {
+    const p = i * 4;
+    if (data[p + 3] === 0) continue;
+    let [hh, s, l] = rgbToHsl(data[p], data[p + 1], data[p + 2]);
+    const warm = hh < 90 || hh > 330;
+    if (t.pull !== undefined && warm) hh = (hh + (((t.pull - hh + 540) % 360) - 180)) % 360;
+    if (t.hue) hh = (hh + t.hue) % 360;
+    if (t.sat) s = Math.min(0.88, s * t.sat);
+    if (t.litMul !== undefined) l = Math.max(0, Math.min(1, l * t.litMul + t.litAdd));
+    const [r, g, b] = hslToRgb(hh, s, l);
+    data[p] = Math.round(r);
+    data[p + 1] = Math.round(g);
+    data[p + 2] = Math.round(b);
+  }
+}
 
 function loadPng(path) {
   return PNG.sync.read(readFileSync(path));
@@ -496,8 +501,11 @@ for (const sheet of SHEETS) {
         }
       }
       const final = resize(square, sheet.size, sheet.size);
+      if (TINTS[name]) tintSprite(final, TINTS[name]);
       if (sheet.grounded) groundSprite(final);
-      writeFileSync(join(OUT_SPRITES, `${name}.png`), PNG.sync.write(final));
+      // Личный PNG нужен только листам без атласа: чудища едут в DOM как <img>,
+      // а кадры атласных групп уже упакованы в atlas/*.png — дубли мёртвый вес.
+      if (sheet.atlas === false) writeFileSync(join(OUT_SPRITES, `${name}.png`), PNG.sync.write(final));
       frames.push({ name, width: sheet.size, height: sheet.size, png: final });
       report.push(`  ${name.padEnd(18)} ${sheet.size}px  заполнение ${(box.fill * 100).toFixed(1)}%`);
     }
