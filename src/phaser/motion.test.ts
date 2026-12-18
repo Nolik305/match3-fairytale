@@ -16,8 +16,7 @@ import {
   TILE_SCALE,
 } from "./motion";
 
-/** Тот же квадратичный разгон, что стоит на твинах падения и влёта. */
-const quadIn = (t: number): number => t * t;
+const sineInOut = (t: number): number => (1 - Math.cos(Math.PI * t)) / 2;
 
 /**
  * Блокеры, чьё разрушение обнуляет клетку: ящик и цепи занимают её без фишки,
@@ -122,7 +121,7 @@ function moves(batch: GameEvent[]): Map<number, Move[]> {
       const top = Math.min(...holes);
       // порядок выезда: от глубокой дыры к верхней — как в settleSegment
       holes.slice().sort((a, b) => b - a).forEach((r, i) => {
-        const entry = entryRow(top, i + 1);
+        const entry = entryRow(top, i + 1) - (top === 0 ? 1 : 0);
         list.push({ from: entry, to: r, c, ms: moveMs(r - entry), kind: "spawn", seg, pocket: top > 0 });
       });
     });
@@ -217,6 +216,13 @@ describe("расписание движения фишек", () => {
     for (let d = 1; d < 13; d++) expect(moveMs(d + 1)).toBeGreaterThanOrEqual(moveMs(d));
   });
 
+  it("падение плавно начинает движение и тормозит перед посадкой", () => {
+    const span = 4;
+    const frame = 16.7 / moveMs(span);
+    expect(span * sineInOut(frame)).toBeLessThan(0.05);
+    expect(span * (1 - sineInOut(1 - frame))).toBeLessThan(0.05);
+  });
+
   it("tempo замедляет весь ход одинаково", () => {
     expect(moveMs(6, 1.6)).toBe(Math.round(6 * MS_PER_CELL * 1.6));
     expect(moveMs(6, 1.6) / moveMs(3, 1.6)).toBeCloseTo(2, 6);
@@ -303,7 +309,8 @@ describe("расписание движения фишек", () => {
     expect(pocketAppearMs(1, 0)).toBe(0);
     // очередь выезда разносит появление по шагу, но не бесконечно
     expect(pocketAppearMs(3, flight)).toBe(pocketAppearMs(2, flight) + 60);
-    expect(pocketAppearMs(9, 4000)).toBeLessThanOrEqual(420);
+    expect(pocketAppearMs(1, 1000)).toBe(1000);
+    expect(pocketAppearMs(9, 4000)).toBe(4000 + 320);
   });
 
   it("тест ловит старую амплитуду 0,32 клетки без вжатия", () => {
@@ -482,5 +489,5 @@ describe("каскад на реальных уровнях", () => {
 function pos(m: Move, t: number): number {
   if (t <= 0) return m.from;
   if (t >= m.ms) return m.to;
-  return m.from + (m.to - m.from) * quadIn(t / m.ms);
+  return m.from + (m.to - m.from) * sineInOut(t / m.ms);
 }

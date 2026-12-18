@@ -17,17 +17,17 @@ export const TILE_SCALE = 0.9;
 export const SPECIAL_SCALE = 0.98;
 
 /** Миллисекунд на одну клетку пути: единая скорость для падений и влёта. */
-export const MS_PER_CELL = 46;
+export const MS_PER_CELL = 70;
 
 /** Ход в одну клетку не должен выглядеть щелчком. */
-export const MIN_MOVE_MS = 90;
+export const MIN_MOVE_MS = 120;
 
 /**
  * Потолок только для аномально длинного пути: на поле в 10 рядов с коридором
  * путь почти никогда не бывает длиннее 13 клеток, поэтому ограничение не ломает
  * равную скорость на реальных уровнях.
  */
-export const MAX_MOVE_MS = 640;
+export const MAX_MOVE_MS = 960;
 
 /**
  * Длительность пути длиной `cells` клеток. Пропорциональность важнее «красивой»
@@ -85,16 +85,9 @@ export function swapScale(k: number): number {
   return 1 - SWAP_SQUASH * Math.sin(t * Math.PI);
 }
 
-/**
- * Задержка появления фишки в кармане под твёрдым блокером. Лететь ей некуда —
- * сквозь ящик полёт выглядит как «едет ящик», — поэтому плитка проступает на
- * месте. Но проступить она обязана после того, как колонка долетела: падение из
- * клетки выше идёт ровно через этот ряд, и проявившаяся под ним плитка — это
- * «фишки наехали друг на друга» на 21-м уровне. Потолок 320 мс: в длинном отсеке
- * нижние фишки не должны появляться спустя полсекунды после всей колонки.
- */
+// Ограничивается очередь проявления, но не ожидание падающей через карман фишки.
 export function pocketAppearMs(ordinal: number, settleMs: number, ripple = 60, cap = 320): number {
-  return Math.min(cap, Math.max(0, settleMs) + Math.max(0, ordinal - 1) * ripple);
+  return Math.max(0, settleMs) + Math.min(cap, Math.max(0, ordinal - 1) * ripple);
 }
 
 export interface Point {

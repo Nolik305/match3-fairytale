@@ -126,12 +126,12 @@ export class GameScene extends Phaser.Scene {
   private hints: Phaser.GameObjects.Image[] = [];
   /** Действия игрока в забеге: ими же воспроизводится поле при возобновлении. */
   private inputs: RunInput[] = [];
-  /** Пока не null — обучение: принимаем только этот своп, поле показывает его без паузы. */
   private ftuePair: [Pos, Pos] | null = null;
   private runSeed = Number.NaN;
   private runPre?: SpecialKind[];
   private idle: Phaser.Time.TimerEvent | null = null;
   private dragFrom: Pos | null = null;
+  private dragStart: Point | null = null;
   private pending: BoosterKind | null = null;
   private pendingSecond: Pos | null = null;
   private busy = false;
@@ -191,6 +191,7 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerdown", this.onDown, this);
     this.input.on("pointermove", this.onMove, this);
     this.input.on("pointerup", this.onUp, this);
+    this.input.on("pointerupoutside", this.onUp, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
     this.events.once("shutdown", () => this.teardown());
     if (this.cb.ftue) this.ftuePair = hint(this.run);
@@ -219,6 +220,9 @@ export class GameScene extends Phaser.Scene {
     if (!this.run) return;
     const cols = this.run.board.cols;
     const rows = this.run.board.rows;
+    this.dragFrom = null;
+    this.dragStart = null;
+    this.resetDrag(false);
     this.measure();
     this.placePlate();
     this.placeCells(cols, rows);
@@ -234,6 +238,7 @@ export class GameScene extends Phaser.Scene {
     this.ended = false;
     this.selection = null;
     this.dragFrom = null;
+    this.dragStart = null;
     this.dragSprite = null;
     this.dragBase = 0;
     this.dragHome = null;
@@ -587,6 +592,8 @@ export class GameScene extends Phaser.Scene {
     if (this.busy || this.ended) return;
     const pos = this.posAt(pointer.x, pointer.y);
     if (!pos) {
+      this.dragFrom = null;
+      this.dragStart = null;
       this.clearSelection();
       this.resetDrag();
       return;
@@ -597,17 +604,20 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.dragFrom = pos;
+    this.dragStart = { x: pointer.x, y: pointer.y };
     if (this.selection && this.isAdjacent(this.selection, pos)) {
       this.resetDrag(false);
       void this.attemptSwap(this.selection, pos);
       this.clearSelection();
       this.dragFrom = null;
+      this.dragStart = null;
       return;
     }
     if (!isSwappable(this.run.board.cells[this.keyOf(pos)])) {
       // Лёд, замок и пузырь держат фишку: отвечаем на первом касании, а не после
       // тычка в соседа — иначе выглядит, что своп просто не сработал.
       this.dragFrom = null;
+      this.dragStart = null;
       this.clearSelection();
       this.wobble(pos);
       return;
@@ -622,22 +632,33 @@ export class GameScene extends Phaser.Scene {
    * commitит свап сразу, без ожидания pointerup.
    */
   private onMove = (pointer: Phaser.Input.Pointer): void => {
-    if (this.busy || this.ended || this.pending || !this.dragFrom || !pointer.isDown) return;
+    if (this.busy || this.ended || this.pending || !this.dragFrom || !this.dragStart || !pointer.isDown) return;
     const from = this.dragFrom;
     const c = this.center(from);
-    const dx = pointer.x - c.x;
-    const dy = pointer.y - c.y;
+    const dx = pointer.x - this.dragStart.x;
+    const dy = pointer.y - this.dragStart.y;
     const horiz = Math.abs(dx) >= Math.abs(dy);
     const raw = horiz ? dx : dy;
     const off = Math.min(Math.abs(raw), this.cell);
     const dir = Math.sign(raw);
-    if (off < this.cell * 0.12) {
+    if (off < 1) {
       if (this.dragSprite) this.resetDrag();
       return;
     }
     const sprite = this.spriteAt(from);
     if (!sprite) {
       this.dragFrom = null;
+      this.dragStart = null;
+      return;
+    }
+    const to: Pos = { r: horiz ? from.r : from.r + dir, c: horiz ? from.c + dir : from.c };
+    const inside = to.r >= 0 && to.c >= 0 && to.r < this.run.board.rows && to.c < this.run.board.cols;
+    if (inside && off >= this.cell * 0.55) {
+      this.dragFrom = null;
+      this.dragStart = null;
+      this.clearSelection();
+      this.resetDrag(false);
+      void this.attemptSwap(from, to);
       return;
     }
     if (this.dragSprite !== sprite) {
@@ -651,9 +672,6 @@ export class GameScene extends Phaser.Scene {
     const k = Math.min(off, this.cell * 0.5);
     const shift = dir * k;
     sprite.setPosition(c.x + (horiz ? shift : 0), c.y + (horiz ? 0 : shift));
-    sprite.setDisplaySize(this.dragBase * 1.12, this.dragBase * 1.12);
-    const to: Pos = { r: horiz ? from.r : from.r + dir, c: horiz ? from.c + dir : from.c };
-    const inside = to.r >= 0 && to.c >= 0 && to.r < this.run.board.rows && to.c < this.run.board.cols;
     const key = inside ? this.keyOf(to) : -1;
     if (this.pushKey !== key) {
       this.releasePush();
@@ -669,12 +687,6 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.pushSprite && this.pushHome) {
       this.pushSprite.setPosition(this.pushHome.x + (horiz ? shift * 0.35 : 0), this.pushHome.y + (horiz ? 0 : shift * 0.35));
-    }
-    if (inside && off >= this.cell * 0.55) {
-      this.dragFrom = null;
-      this.clearSelection();
-      this.resetDrag(false);
-      void this.attemptSwap(from, to);
     }
   };
 
@@ -696,7 +708,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.killTweensOf(sprite);
       sprite.setDepth(10);
       if (home && homePos) {
-        this.tweens.add({ targets: sprite, x: homePos.x, y: homePos.y, displayWidth: base, displayHeight: base, duration: 120, ease: "Back.easeOut" });
+        this.tweens.add({ targets: sprite, x: homePos.x, y: homePos.y, displayWidth: base, displayHeight: base, duration: 180, ease: "Sine.easeOut" });
       } else {
         sprite.setDisplaySize(base, base);
       }
@@ -711,15 +723,17 @@ export class GameScene extends Phaser.Scene {
     if (!n || !n.active) return;
     this.tweens.killTweensOf(n);
     n.setDepth(10);
-    if (this.pushHome) n.setPosition(this.pushHome.x, this.pushHome.y).setDisplaySize(this.pushBase, this.pushBase);
+    if (this.pushHome) this.tweens.add({ targets: n, x: this.pushHome.x, y: this.pushHome.y, duration: 120, ease: "Sine.easeOut" });
   }
 
   private onUp(pointer: Phaser.Input.Pointer): void {
-    if (this.busy || this.ended || !this.dragFrom) return;
+    if (this.busy || this.ended || !this.dragFrom || !this.dragStart) return;
     const from = this.dragFrom;
+    const start = this.dragStart;
     this.dragFrom = null;
-    const dx = pointer.x - this.center(from).x;
-    const dy = pointer.y - this.center(from).y;
+    this.dragStart = null;
+    const dx = pointer.x - start.x;
+    const dy = pointer.y - start.y;
     if (Math.abs(dx) < this.cell * 0.42 && Math.abs(dy) < this.cell * 0.42) {
       this.resetDrag();
       return;
@@ -832,22 +846,13 @@ export class GameScene extends Phaser.Scene {
 
   private async attemptSwap(a: Pos, b: Pos): Promise<void> {
     if (this.busy) return;
-    if (this.ftuePair) {
-      const [p, q] = this.ftuePair;
-      const same = (p.r === a.r && p.c === a.c && q.r === b.r && q.c === b.c) || (q.r === a.r && q.c === a.c && p.r === b.r && p.c === b.c);
-      if (!same) {
-        this.syncBoard(false);
-        this.armIdle();
-        return;
-      }
-    }
     this.busy = true;
     this.clearHints();
     this.run.events.length = 0;
-    swap(this.run, a, b);
+    const matched = swap(this.run, a, b);
     this.inputs.push({ t: "swap", a, b });
     await this.replay(this.run.events);
-    if (this.ftuePair) {
+    if (this.ftuePair && matched) {
       this.ftuePair = null;
       try {
         localStorage.setItem(FTUE_KEY, "1");
@@ -984,9 +989,12 @@ export class GameScene extends Phaser.Scene {
     this.clearedThisMove.clear();
     this.burstCells.clear();
     let i = 0;
+    let wave = 0;
     while (i < events.length) {
       const e = events[i];
-      const tempo = Math.max(0.55, 1 - this.run.cascade * 0.07);
+      if (e.t === "clear" || e.t === "specialFire") wave = e.cascade;
+      else if (e.t === "combo") wave = e.level;
+      const tempo = Math.max(0.85, 1 - wave * 0.03);
       this.tempo = tempo;
       if (e.t === "clear" || e.t === "blocker" || e.t === "item") {
         // Движок снимает фишки по одной, а читаться виток должен фитилём:
@@ -1053,7 +1061,7 @@ export class GameScene extends Phaser.Scene {
         // чисток срывает фишки с поля посреди полёта.
         let settle = 0;
         for (const c of cols) settle = Math.max(settle, this.waitCol(c));
-        if (settle > 20) await this.delay(Math.min(420, settle));
+        if (settle > 20) await this.delay(settle);
         // Волна после взрыва разбегается от эпицентра, а не по сетке:
         // порядок «сверху вниз» прятал, откуда пошёл залп.
         const blastPos = this.lastBlast;
@@ -1118,10 +1126,10 @@ export class GameScene extends Phaser.Scene {
       }
       switch (e.t) {
         case "swap":
-          await this.animateSwap(e.a, e.b, 120 * tempo);
+          await this.animateSwap(e.a, e.b, 180);
           break;
         case "swapBack":
-          await this.animateSwap(e.b, e.a, 150 * tempo);
+          await this.animateSwap(e.b, e.a, 210);
           break;
         case "invalidSwap":
           this.wobble(e.a);
@@ -1234,14 +1242,11 @@ export class GameScene extends Phaser.Scene {
       i++;
     }
     if (pendingScore > 0 && scorePos) scorePopup(this, ...this.xy(scorePos), `+${pendingScore}`);
-    // Ход закрыт, только когда колонки сели: последнее падение никто не ждал, и
-    // следующий свап стартовал поверх долетающих фишек — дуга размена въезжала
-    // в чужую колонку (0.39 наложения на 21-м уровне, ход 4,1>4,2). Хвост длиннее
-    // четверти секунды доигрывает уже на ходу: пауза перед следующим ходом
-    // читается как тормоз сильнее, чем долетевшая на глазу фишка.
+    // Следующий ввод не должен прерывать ещё летящие фишки.
     let rest = 0;
     for (const c of this.colSettle.keys()) rest = Math.max(rest, this.waitCol(c));
-    await this.delay(Math.max(60, Math.min(240, rest)));
+    await this.delay(Math.max(60, rest));
+    while ([...this.tiles.values()].some((sprite) => sprite.active && this.animating(sprite))) await this.delay(16);
   }
 
   private xy(pos: Pos): [number, number] {
@@ -1264,6 +1269,8 @@ export class GameScene extends Phaser.Scene {
   private async animateSwap(a: Pos, b: Pos, ms: number): Promise<void> {
     const sa = this.spriteAt(a);
     const sb = this.spriteAt(b);
+    if (sa) this.tweens.killTweensOf(sa);
+    if (sb) this.tweens.killTweensOf(sb);
     const ka = this.keyOf(a);
     const kb = this.keyOf(b);
     const ia = this.at.get(ka);
@@ -1309,7 +1316,7 @@ export class GameScene extends Phaser.Scene {
         targets: t,
         k: 1,
         duration: ms,
-        ease: "Quad.easeOut",
+        ease: "Sine.easeInOut",
         onUpdate: () => {
           const p = arcPoint(from, to, off, t.k);
           const size = base * swapScale(t.k);
@@ -1329,21 +1336,10 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * Влёт новой фишки сверху: полёт виден целиком. Прежнее проявление «по
-   * достижении кромки» прятало почти весь путь — с Quad.easeIn фишка проходила
-   * 88% расстояния невидимой и всплывала уже на своей клетке (замер на 8-м
-   * уровне: reveal на 94% времени полёта, для ряда 0 — ровно в точке посадки).
-   * Поэтому вместо маски — короткий фейд в небе и сразу падение: фишка
-   * материализуется в воздухе выше доски и на глазах доезжает до клетки.
-   *
-   * Cubic.easeIn здесь «замораживал» каскад: за первые 40% времени фишка
-   * проходила 6% пути, и дыра от матча висела пустой. Квадрат стартует сразу.
-   */
   private flyIn(sprite: Phaser.GameObjects.Image, to: { x: number; y: number }, ms: number): void {
     sprite.setAlpha(0);
     this.tweens.add({ targets: sprite, alpha: 1, duration: Math.min(130, ms * 0.45), ease: "Sine.easeOut" });
-    void this.tweenTo(sprite, to, ms, "Quad.easeIn");
+    void this.tweenTo(sprite, to, ms, "Sine.easeInOut");
   }
 
   private wobble(pos: Pos): void {
@@ -1420,8 +1416,8 @@ export class GameScene extends Phaser.Scene {
       this.trackFlight(to.c, ms);
       const glow = this.glows.get(id);
       const cells = Math.abs(target.y - sprite.y) / this.cell;
-      void this.tweenTo(sprite, target, ms, "Quad.easeIn").then(() => this.settleLand(sprite, cells));
-      if (glow) this.tweens.add({ targets: glow, x: target.x, y: target.y, duration: ms, ease: "Quad.easeIn" });
+      void this.tweenTo(sprite, target, ms, "Sine.easeInOut").then(() => this.settleLand(sprite, cells));
+      if (glow) this.tweens.add({ targets: glow, x: target.x, y: target.y, duration: ms, ease: "Sine.easeInOut" });
     }
     // Лёд, замок и пузырь сидят на фишке и уезжают вместе с ней; без переноса
     // спрайт блокера остаётся на старом кадре и после сверки телепортируется.
@@ -1451,7 +1447,7 @@ export class GameScene extends Phaser.Scene {
     map.delete(from);
     map.get(to)?.destroy();
     map.set(to, sprite);
-    this.tweens.add({ targets: sprite, x: target.x, y: target.y, duration: ms, ease: "Quad.easeIn" });
+    this.tweens.add({ targets: sprite, x: target.x, y: target.y, duration: ms, ease: "Sine.easeInOut" });
   }
 
   /**
@@ -1757,6 +1753,9 @@ export class GameScene extends Phaser.Scene {
       this.run.status = "playing";
       this.ended = false;
       this.armIdle();
+      // Статистику проигранной части React уже получил в onFinish: без обнуления
+      // собранные фишки и каскады ушли бы в задания второй раз поверх уже учтённых.
+      this.qstats = emptyRunStats();
     }
     this.emitHud();
     banner(this, `+${n} ходов`, 0x46d6a8);

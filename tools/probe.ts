@@ -44,6 +44,7 @@ interface SceneInternals extends BoardScene {
   inputs: unknown[];
   onDown(pointer: { x: number; y: number; isDown: boolean }): void;
   onMove(pointer: { x: number; y: number; isDown: boolean }): void;
+  onUp(pointer: { x: number; y: number; isDown: boolean }): void;
   snapshot(): ResumeSnapshot | null;
 }
 
@@ -781,83 +782,134 @@ function samePair(a: [Pos, Pos], b: Pos, c: Pos): boolean {
   return (a[0].r === b.r && a[0].c === b.c && a[1].r === c.r && a[1].c === c.c) || (a[0].r === c.r && a[0].c === c.c && a[1].r === b.r && a[1].c === b.c);
 }
 
-/**
- * FTUE на живом движке: чужой валидный своп гейт отбивает, показанный —
- * принимает, лог ввода и флаг в localStorage проставляются.
- */
-export async function ftueTest(levelId = 1, seed = 7): Promise<unknown> {
-  let prevFlag: string | null = null;
-  try {
-    prevFlag = localStorage.getItem("skaz:ftue:v1");
-    localStorage.removeItem("skaz:ftue:v1");
-  } catch {
-    /* приватный режим */
-  }
-  const b = (await boot(levelId, seed, { ftue: true })) as Record<string, unknown>;
-  if (b.fail) return b;
+export async function gestureTest(levelId = 1, seed = 7): Promise<unknown> {
+  const ready = (await boot(levelId, seed)) as Record<string, unknown>;
+  if (ready.fail) return ready;
   const sc = H.sc as unknown as SceneInternals;
-  const pair = sc.ftuePair;
-  if (!pair) return { fail: "ftuePair not set" };
-  const level = getLevel(levelId)!;
-  const before = sc.run.movesLeft;
-  // Заранее найти валидный своп НЕ из подсказки: на близнеце того же сидa.
-  let wrong: [Pos, Pos] | null = null;
-  const board = sc.run.board;
-  search: for (let r = 0; r < board.rows; r++) {
-    for (let c = 0; c < board.cols; c++) {
-      for (const d of [
-        [0, 1],
-        [1, 0],
-      ]) {
+  const pair = hint(sc.run);
+  if (!pair) return { fail: "no valid pair" };
+  const [a, b] = pair;
+  const dr = b.r - a.r;
+  const dc = b.c - a.c;
+  const start = { x: sc.originX + (a.c + 0.5 + dc * 0.45) * sc.cell, y: sc.originY + (a.r + 0.5 + dr * 0.45) * sc.cell };
+  const movesBefore = sc.run.movesLeft;
+  sc.onDown({ ...start, isDown: true });
+  sc.onMove({ ...start, isDown: true });
+  sc.onUp({ ...start, isDown: false });
+  pump(2);
+  await tick();
+  const tapPreserved = sc.inputs.length === 0 && sc.run.movesLeft === movesBefore;
+  if (!tapPreserved) return { native: false, levelId, seed, tapPreserved };
+  const sprite = sc.tiles.get(sc.run.board.cells[a.r * sc.run.board.cols + a.c]!.id)!;
+  let prev = { x: sprite.x, y: sprite.y };
+  let maxFrameStep = 0;
+  let sizeJump = 0;
+  const steps: number[] = [];
+  reset();
+  H.rec = true;
+  H.onFrame = () => {
+    if (!sprite.active) return;
+    maxFrameStep = Math.max(maxFrameStep, Math.hypot(sprite.x - prev.x, sprite.y - prev.y) / sc.cell);
+    prev = { x: sprite.x, y: sprite.y };
+  };
+  const t0 = sc.tweenClock();
+  sc.onDown({ ...start, isDown: true });
+  for (let k = 1; k <= 7; k++) {
+    const off = k * 0.08;
+    const width = sprite.displayWidth;
+    sc.onMove({ x: start.x + dc * off * sc.cell, y: start.y + dr * off * sc.cell, isDown: true });
+    sizeJump = Math.max(sizeJump, Math.abs(sprite.displayWidth - width) / sc.cell);
+    steps.push(sc.inputs.length);
+    pump(1);
+    await tick();
+  }
+  sc.onUp({ x: start.x + dc * 0.56 * sc.cell, y: start.y + dr * 0.56 * sc.cell, isDown: false });
+  const settled = await settle(() => !sc.busy, 6000);
+  pump(2);
+  H.onFrame = null;
+  H.rec = false;
+  return {
+    native: false,
+    levelId,
+    seed,
+    tapPreserved,
+    accepted: sc.run.movesLeft === movesBefore - 1 && sc.inputs.length === 1,
+    settled,
+    ms: Math.round(sc.tweenClock() - t0),
+    steps,
+    sizeJump,
+    maxFrameStep: Math.round(maxFrameStep * 1000) / 1000,
+    aligned: Number(reconcile().problemCount) === 0,
+    clash: H.clash,
+    co: H.co,
+    worst: Math.round(H.worst * 100) / 100,
+    trace: H.trace.slice(0, 3),
+    flying: [...sc.tiles.values()].filter((s) => sc.tweens.getTweensOf(s).length > 0).length,
+  };
+}
+
+export async function ftueTest(levelId = 1, seed = 7): Promise<unknown> {
+  const prevFlag = localStorage.getItem("skaz:ftue:v1");
+  localStorage.removeItem("skaz:ftue:v1");
+  try {
+    const b = (await boot(levelId, seed, { ftue: true })) as Record<string, unknown>;
+    if (b.fail) return b;
+    const sc = H.sc as unknown as SceneInternals;
+    const pair = sc.ftuePair;
+    if (!pair) return { fail: "ftuePair not set" };
+    const level = getLevel(levelId)!;
+    const before = sc.run.movesLeft;
+    let alternative: [Pos, Pos] | null = null;
+    let invalid: [Pos, Pos] | null = null;
+    const board = sc.run.board;
+    for (let r = 0; r < board.rows; r++) {
+      for (let c = 0; c < board.cols; c++) {
         const a = { r, c };
-        const z = { r: r + d[0], c: c + d[1] };
-        if (z.r >= board.rows || z.c >= board.cols) continue;
-        const twin = createRun(level, { seed });
-        if (swap(twin, a, z) && !samePair(pair, a, z)) {
-          wrong = [a, z];
-          break search;
+        for (const z of [{ r, c: c + 1 }, { r: r + 1, c }]) {
+          if (z.r >= board.rows || z.c >= board.cols || samePair(pair, a, z)) continue;
+          const twin = createRun(level, { seed });
+          if (swap(twin, a, z)) alternative ??= [a, z];
+          else invalid ??= [a, z];
         }
       }
     }
-  }
-  if (!wrong) return { fail: "no alternative valid swap" };
-  const point = (p: Pos) => ({ x: sc.originX + (p.c + 0.5) * sc.cell, y: sc.originY + (p.r + 0.5) * sc.cell, isDown: true });
-  sc.onDown(point(wrong[0]));
-  sc.onMove(point(wrong[1]));
-  pump(4);
-  await tick();
-  const rejected = sc.run.movesLeft === before && !!sc.ftuePair;
-  const wrongApplied = digest(sc.run).slice(0, board.cells.length).join() !== digest(createRun(level, { seed })).slice(0, board.cells.length).join();
-  const rejectedAligned = Number(reconcile().problemCount) === 0;
-  const first = await play("обучающий ход", pair[0], pair[1]);
-  const accepted = sc.run.movesLeft === before - 1;
-  const firstInputs = sc.inputs.length;
-  const nextPair = sc.run.status === "playing" ? hint(sc.run) : null;
-  const next = nextPair ? await play("ход после обучения", nextPair[0], nextPair[1]) : null;
-  let flag: unknown = "no-access";
-  try {
-    flag = localStorage.getItem("skaz:ftue:v1");
+    if (!alternative || !invalid) return { fail: "no alternative or invalid swap" };
+    const invalidMove = await play("свайп без матча", ...invalid);
+    const invalidRetained = sc.run.movesLeft === before && !!sc.ftuePair && !localStorage.getItem("skaz:ftue:v1");
+    const point = (p: Pos) => ({ x: sc.originX + (p.c + 0.5) * sc.cell, y: sc.originY + (p.r + 0.5) * sc.cell, isDown: true });
+    reset();
+    H.rec = true;
+    const t0 = sc.tweenClock();
+    sc.onDown(point(alternative[0]));
+    sc.onMove(point(alternative[1]));
+    const settled = await settle(() => !sc.busy, 6000);
+    pump(2);
+    H.rec = false;
+    const first = { ms: Math.round(sc.tweenClock() - t0), settled, ov: H.ov, co: H.co, clash: H.clash, aligned: Number(reconcile().problemCount) === 0 };
+    const accepted = sc.run.movesLeft === before - 1;
+    const firstInputs = sc.inputs.length;
+    const flag = localStorage.getItem("skaz:ftue:v1");
+    const nextPair = sc.run.status === "playing" ? hint(sc.run) : null;
+    const next = nextPair ? await play("ход после обучения", ...nextPair) : null;
+    return {
+      levelId,
+      seed,
+      invalidRetained,
+      invalidMove,
+      accepted,
+      pairCleared: !sc.ftuePair,
+      flag,
+      inputs: firstInputs,
+      nextInputs: sc.inputs.length,
+      busy: sc.busy,
+      aligned: Number(reconcile().problemCount) === 0,
+      first,
+      next,
+    };
+  } finally {
     if (prevFlag !== null) localStorage.setItem("skaz:ftue:v1", prevFlag);
     else localStorage.removeItem("skaz:ftue:v1");
-  } catch {
-    /* нет доступа */
   }
-  return {
-    levelId,
-    seed,
-    rejected,
-    wrongApplied,
-    rejectedAligned,
-    accepted,
-    pairCleared: !sc.ftuePair,
-    flag,
-    inputs: firstInputs,
-    nextInputs: sc.inputs.length,
-    busy: sc.busy,
-    aligned: Number(reconcile().problemCount) === 0,
-    first,
-    next,
-  };
 }
 
 /**
