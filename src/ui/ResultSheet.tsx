@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { progressionIndex } from "../game/levels";
 import { AD_COINS, SHARE_COINS, ENERGY_REFILL_GEMS } from "../meta/economy";
 import { RESCUE_MOVES, STREAK_TIERS } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
@@ -52,15 +53,19 @@ export function WinSheet({
 }) {
   const { state, dispatch } = useMeta();
   const [doubled, setDoubled] = useState(false);
+  // Свежий забег стоит сердце: без него «Ещё раз» крутил бы уровень бесплатно.
+  const canReplay = state.energy > 0 || state.rescueLevel === levelId;
   // Веха стрика начислена редьюсером на этом же побеге — показываем её один раз.
   const award = hideReward ? null : state.streakAward;
   const top = STREAK_TIERS[STREAK_TIERS.length - 1];
   const nextTier = state.streak < top.at ? STREAK_TIERS.find((t) => t.at > state.streak)?.at : Math.ceil((state.streak + 1) / top.at) * top.at;
+  // Игрок видит номер узла на тропе, а id уровней идут не по порядку прохождения.
+  const place = progressionIndex(levelId) + 1;
   return (
     <Sheet title="Уровень пройден!" onClose={onHome}>
       <Stars count={stars} />
       <p className="mb-3 text-center text-[15px] font-black text-gold-2">
-        {score.toLocaleString("ru-RU")} очков · {subtitle ?? `уровень ${levelId}`}
+        {score.toLocaleString("ru-RU")} очков · {subtitle ?? `уровень ${place}`}
       </p>
       {award && (
         <div className="inset mb-3 rounded-2xl px-3 py-2 text-center">
@@ -131,17 +136,26 @@ export function WinSheet({
           </button>
         )}
         <div className="flex gap-2">
-          <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onReplay}>
+          <button
+            className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]"
+            disabled={!canReplay}
+            onClick={onReplay}
+          >
             Ещё раз
           </button>
           <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onHome}>
             В меню
           </button>
         </div>
+        {!canReplay && (
+          <p className="text-center text-[12px] opacity-60">
+            <Icon kind="energy" px={15} /> Сердец нет — «Ещё раз» вернётся, когда накопится ♥.
+          </p>
+        )}
         <button
           className="btn btn-ghost"
           onClick={() => {
-            void share("Сказочные кристаллы", `${levelId} уровень — ${stars}★ и ${score} очков!`);
+            void share("Сказочные кристаллы", `${place > 0 ? `${place} уровень` : "Терем дня"} — ${stars}★ и ${score} очков!`);
             dispatch({ t: "share", coins: SHARE_COINS });
           }}
         >
@@ -171,6 +185,8 @@ export function LoseSheet({
   onHome: () => void;
 }) {
   const { state, dispatch } = useMeta();
+  // «Заново» — это новая попытка, а значит сердце; жетон защиты платит вместо него.
+  const canReplay = state.energy > 0 || rescued;
   return (
     <Sheet title="Ходы кончились" tone="candy" onClose={onHome}>
       <p className="mb-4 text-center text-[15px] opacity-85">Чуть-чуть не хватило. Возьми пять ходов поверх — и добей цель.</p>
@@ -196,7 +212,11 @@ export function LoseSheet({
           </button>
         </div>
         <div className="flex gap-2">
-          <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onReplay}>
+          <button
+            className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]"
+            disabled={!canReplay}
+            onClick={onReplay}
+          >
             Заново
           </button>
           <button className="btn btn-ghost min-w-0 flex-1 whitespace-normal px-3! [overflow-wrap:anywhere]" onClick={onHome}>

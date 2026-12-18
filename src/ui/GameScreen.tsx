@@ -3,7 +3,7 @@ import { getLevel, nextLevelId, progressionIndex } from "../game/levels";
 import { createRun, objectiveProgress } from "../game/engine";
 import { clearRun, FTUE_KEY, loadRun, saveRun, type ResumeSnapshot } from "../game/resume";
 import type { LevelDef, SpecialKind } from "../game/types";
-import { BOOSTER_PRICE, failReward, winReward } from "../meta/economy";
+import { BOOSTER_PRICE, winReward } from "../meta/economy";
 import { eventId } from "../meta/events";
 import { dayIndex, EVENT_LEVEL_MIN, RESCUE_AT, RESCUE_MOVES } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
@@ -45,6 +45,11 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   // Защита активна в текущем забеге: жетон одноразовый, а бонус живёт до конца попытки.
   const [rescueOn, setRescueOn] = useState(false);
   const board = useRef<BoardHandle | null>(null);
+  /** Замок на один тик: снимается, когда новый забег уже смонтирован. */
+  const lock = useRef(false);
+  useEffect(() => {
+    lock.current = false;
+  }, [phase, runKey]);
 
   // Пока игрок читает стартовый лист, красим генерируемые текстуры в общий кеш:
   // боот уровня тогда только вешает готовые канвасы на новый GL-контекст.
@@ -92,8 +97,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         setPhase("won");
         haptic("success");
       } else {
-        dispatch({ t: "fail", levelId: level.id, energy: true });
-        dispatch({ t: "watchAd", coins: failReward(level.id).coins });
+        dispatch({ t: "fail", levelId: level.id });
         setPhase("lost");
         haptic("warning");
       }
@@ -101,10 +105,17 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
     [dispatch, level.id, isEvent, eventDoneToday],
   );
 
-  const restart = (next: LevelDef = level, withPre: SpecialKind[] = [], resume: ResumeSnapshot | null = null): void => {
+  const restart = (next: LevelDef = level, withPre: SpecialKind[] = [], resume: ResumeSnapshot | null = null): boolean => {
     // Продолжение уже оплачено прошлым стартом: энергия списывается только за свежую попытку.
     // Защищённая попытка бесплатна — вместо сердца сгорает одноразовый жетон.
     const rescue = resume ? !!resume.rescue : state.rescueLevel === next.id;
+    // Сердца кончились — платная попытка не начинается: иначе «Ещё раз» на пустой
+    // шкале крутил бы уровень бесплатно, и энергия переставала быть ограничителем.
+    if (!resume && !rescue && state.energy <= 0) return false;
+    // Замок от двойного тапа: оба клика доходят до обработчика до перерисовки листа,
+    // и без него один старт стоил бы двух сердец (плюс два предбоевых бустера).
+    if (lock.current) return false;
+    lock.current = true;
     if (!resume) {
       if (rescue) dispatch({ t: "consumeRescue" });
       else dispatch({ t: "spendEnergy", levelId: next.id });
@@ -121,6 +132,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
     setArmed(null);
     setRunKey((k) => k + 1);
     setPhase("play");
+    return true;
   };
 
   const leave = (): void => {
@@ -162,13 +174,19 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         <button className="btn btn-ghost game-back" onClick={() => (phase === "play" ? setAskExit(true) : onExit())} aria-label="Назад на карту">
           ←
         </button>
-        <div className="min-w-0 flex-1 text-center">
+        <div className="game-header-title min-w-0 text-center">
           <div className="text-[10px] font-black uppercase tracking-wide opacity-70">
             {isEvent ? "Терем дня" : `Уровень ${progressionIndex(level.id) + 1}`}
           </div>
           <div className="title-3d game-level-name" title={level.name}>{level.name}</div>
         </div>
-        <span className="game-header-slot" aria-hidden="true" />
+        <span className="hud-chip hud-energy game-header-hearts">
+          <span className="hud-medal" aria-hidden="true">
+            <Icon kind="energy" px={19} />
+          </span>
+          <span className="hud-value">{state.energy}</span>
+          <span className="sr-only"> сердец осталось</span>
+        </span>
       </header>
 
       <div className="game-hud">
@@ -203,7 +221,9 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
       </div>
 
       <div className="game-board relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-        {phase === "play" && (
+        {/* Холст живёт до закрытия листа: «+5 ходов» продолжает этот же забег, а
+            не собирает новый с нуля — иначе докупка хода стирала бы весь прогресс. */}
+        {phase !== "pre" && (
           <GameCanvas
             level={playLevel}
             pre={pre}
@@ -247,8 +267,9 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
           rescue={rescued}
           onResume={() => saved && restart(level, saved.pre ?? [], saved)}
           onStart={(chosen) => {
-            if (!isVK()) dispatch({ t: "seenPromo", id: "first-run" });
-            restart(level, chosen);
+            const started = restart(level, chosen);
+            if (started && !isVK()) dispatch({ t: "seenPromo", id: "first-run" });
+            return started;
           }}
         />
       )}
@@ -275,13 +296,18 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
           rescued={rescued}
           toRescue={toRescue}
           onContinue={() => {
+            // Монеты берём только если есть что продолжать: без живого холста
+            // addMoves — пустой вызов, и игрок заплатил бы за ничего.
+            const live = board.current;
+            if (!live || lock.current) return;
+            lock.current = true;
             dispatch({
               t: "buy",
               offer: { id: "continue", kind: "booster", boosters: { moves: 1 } },
               price: { coins: CONTINUE_COST },
               id: "continue",
             });
-            board.current?.addMoves(5);
+            live.addMoves(5);
             setPhase("play");
           }}
           onReplay={() => restart(level, [])}
@@ -305,7 +331,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         <div className="px-3 pb-safe text-center text-[11px] opacity-55">
           <Icon kind="bolt" px={14} className="mr-1 inline-block align-[-2px]" />
           {ftue && !ftueDone()
-            ? "Начни с подсвеченной пары: перетяни одну фишку к другой."
+            ? "Собери три в ряд: перетяни фишку к соседней. Подсветка — лишь подсказка."
             : "Перетяни фишку соседней — своп. Пустой клик снимает выбор."}
         </div>
       )}

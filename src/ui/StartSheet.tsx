@@ -29,7 +29,8 @@ export function StartSheet({
   rescue = false,
 }: {
   level: LevelDef;
-  onStart: (pre: SpecialKind[]) => void;
+  /** false — старт не принят (нет сердец или двойной тап): бустеры не тратим. */
+  onStart: (pre: SpecialKind[]) => boolean;
   onExit: () => void;
   resumable?: boolean;
   onResume: () => void;
@@ -50,8 +51,10 @@ export function StartSheet({
 
   const play = (): void => {
     const pre = PRE.filter((p) => picked.includes(p.stock));
+    // Бустеры берём только когда старт принят: иначе двойной тап по «Играть»
+    // списывал бы запасы, а забег начинался бы один раз.
+    if (!onStart(pre.map((p) => p.special))) return;
     for (const p of pre) dispatch({ t: "useBooster", kind: p.stock as never });
-    onStart(pre.map((p) => p.special));
   };
 
   return (

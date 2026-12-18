@@ -1183,9 +1183,11 @@
   /* ── HUD боя: тот же приборный слой, что и пластина карты ─────────────── */
 
   .game-header {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
     min-width: 0;
     padding: max(6px, env(safe-area-inset-top)) 8px 0;
@@ -1201,9 +1203,29 @@
     line-height: 1;
   }
 
-  .game-header-slot {
+  /* Компактная капсула сердец в шапке уровня: списание сердца видно в момент
+     старта, а не только когда вернулся на карту. */
+  .game-header-hearts {
     flex: none;
-    width: 34px;
+    gap: 4px;
+    padding: 3px 8px 3px 3px;
+  }
+
+  .game-header-hearts .hud-medal {
+    width: 24px;
+    height: 24px;
+  }
+
+  .game-header-hearts .hud-value {
+    font-size: 14px;
+  }
+
+  /* Заголовок вынят из потока: капсула сердец шире кнопки «назад», и в потоке
+     название уезжало бы влево. Симметричные отступы держат его по оси шапки. */
+  .game-header-title {
+    position: absolute;
+    left: 76px;
+    right: 76px;
   }
 
   .game-level-name {
