@@ -503,13 +503,61 @@
         "x": 0.5,
         "y": 0.5
       }
+    },
+    "bl_candle": {
+      "frame": {
+        "x": 2,
+        "y": 392,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "bl_candle_low": {
+      "frame": {
+        "x": 132,
+        "y": 392,
+        "w": 128,
+        "h": 128
+      },
+      "rotated": false,
+      "trimmed": true,
+      "sourceSize": {
+        "w": 128,
+        "h": 128
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 128
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
     }
   },
   "meta": {
     "image": "board.png",
     "size": {
       "w": 1024,
-      "h": 392
+      "h": 522
     },
     "scale": "1"
   }

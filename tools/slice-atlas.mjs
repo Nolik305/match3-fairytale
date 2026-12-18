@@ -41,6 +41,16 @@ const SHEETS = [
     group: "board",
   },
   {
+    // Заклятая свеча: blockers.png заполнен восемью блокерами, поэтому свеча
+    // едет отдельным листом. Нижний кадр — фитиль на исходе, пламя огарком.
+    file: "blockers2.png",
+    cols: 2,
+    rows: 1,
+    size: 128,
+    names: ["bl_candle", "bl_candle_low"],
+    group: "board",
+  },
+  {
     file: "meta_icons.png",
     cols: 4,
     rows: 3,
