@@ -1,9 +1,9 @@
 import Phaser from "phaser";
 import { sfx } from "../audio/sfx";
 import { isDeliveryItem, isSolid, isSwappable } from "../game/board";
-import { createRun, hint, objectiveProgress, swap, useBooster } from "../game/engine";
+import { createRun, continueRun, giveMoves, hint, objectiveProgress, swap, useBooster } from "../game/engine";
 import { BLOCKER_TEXTURES, COMBO_TITLES, ITEMS, SPECIAL_TEXTURES, TILES } from "../game/constants";
-import type { BoosterKind, Cell, GameEvent, ItemKind, LevelDef, Pos, RunState, SpecialKind, TileKind } from "../game/types";
+import type { BoosterKind, Cell, GameEvent, ItemKind, LevelDef, LoseReason, Pos, RunState, SpecialKind, TileKind } from "../game/types";
 import type { ResumeSnapshot, RunInput } from "../game/resume";
 import { FTUE_KEY } from "../game/resume";
 import { attachGlow, banner, beamSweep, blast, boxZone, buildFxAnims, burstFor, charge, flash, FX, FX_SLOW, lineFlash, pop, ring, rocketHead, scorePopup, sparkle, sparks, specialVanish, tileVanish, VANISH_MS } from "./fx";
@@ -27,6 +27,8 @@ export interface RunFinished {
   score: number;
   cascade: number;
   movesLeft: number;
+  /** Чем кончился забег: «ходы» или «свеча» — лист итога обязан сказать правду. */
+  reason?: LoseReason;
   /** Собрано за забег: задания считаются и по проигранным забегам. */
   stats: RunStats;
 }
@@ -100,6 +102,8 @@ export class GameScene extends Phaser.Scene {
   private glows = new Map<number, Phaser.GameObjects.Image>();
   private blockers = new Map<number, Phaser.GameObjects.Image>();
   private marks = new Map<number, Phaser.GameObjects.Image>();
+  /** Остаток фитиля свечи поверх блокера: число, а не ещё один спрайт блокера. */
+  private candleBadges = new Map<number, Phaser.GameObjects.Text>();
   /** Кадр → идентификатор фишки: по нему проигрываются fall/spawn без поиска по полю. */
   private at = new Map<number, number>();
   /** Счётчик очереди появления новых фишек: «колонка:граница отсека» → порядок вылета. */
@@ -265,6 +269,7 @@ export class GameScene extends Phaser.Scene {
     this.glows.clear();
     this.blockers.clear();
     this.marks.clear();
+    this.candleBadges.clear();
     this.at.clear();
     this.spawnOrder.clear();
   }
@@ -359,6 +364,8 @@ export class GameScene extends Phaser.Scene {
     const blocker = cell.blocker!;
     // Замок трескается: второй слой — целая пластина, последний — надломленная.
     if (blocker.kind === "lock") return blocker.layers > 1 ? "bl_lock" : "bl_lock_cracked";
+    // У свечи последний кадр — подгоревший огарок: по нему видно, что тик близок.
+    if (blocker.kind === "candle") return (blocker.timer ?? 99) <= 2 ? "bl_candle_low" : "bl_candle";
     return BLOCKER_TEXTURES[blocker.kind][0];
   }
 
@@ -401,6 +408,7 @@ export class GameScene extends Phaser.Scene {
       this.syncBlocker(cell, pos, i);
       this.syncMark(cell, pos, i);
     }
+    this.syncCandles();
     for (const [id, sprite] of [...this.tiles]) {
       if (!live.has(id)) {
         sprite.destroy();
@@ -412,6 +420,8 @@ export class GameScene extends Phaser.Scene {
       if (!this.hasBlockerAt(i)) {
         sprite.destroy();
         this.blockers.delete(i);
+        this.candleBadges.get(i)?.destroy();
+        this.candleBadges.delete(i);
       }
     }
     for (const [i, sprite] of [...this.marks]) {
@@ -456,6 +466,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.syncBlocker(cell, pos, i);
     this.syncMark(cell, pos, i);
+    this.syncCandle(cell, i);
   }
 
   /**
@@ -539,9 +550,65 @@ export class GameScene extends Phaser.Scene {
       this.blockers.set(i, sprite);
     }
     sprite.setTexture(...this.tex(this.blockerFrame(cell)));
-    const s = cell.blocker.kind === "slime" || cell.blocker.kind === "ice" ? 1.02 : 0.96;
+    // Свеча в листе — узкая высокая фигура с пустыми полями по бокам, поэтому
+    // берёт клетку с запасом: иначе рядом с камнем она выглядит мелкой свечкой.
+    const kind = cell.blocker.kind;
+    const s = kind === "slime" || kind === "ice" ? 1.02 : kind === "candle" ? 1.1 : 0.96;
     sprite.setDisplaySize(this.cell * s, this.cell * s).setPosition(x, y);
     sprite.setAlpha(cell.blocker.kind === "slime" ? 0.92 : 1);
+  }
+
+  /**
+   * Число фитиля на свече: блок — в углу клетки, чтобы число читалось поверх
+   * любого фона. Значок привязан к клетке, а не к фишке: под свечей её нет.
+   */
+  private syncCandles(): void {
+    const board = this.run.board;
+    for (let i = 0; i < board.cells.length; i++) {
+      const cell = board.cells[i];
+      if (cell) this.syncCandle(cell, i);
+      else this.dropCandle(i);
+    }
+  }
+
+  private syncCandle(cell: Cell, i: number): void {
+    const candle = cell.blocker?.kind === "candle" ? cell.blocker : null;
+    const timer = candle?.timer;
+    if (!candle || timer === undefined) {
+      this.dropCandle(i);
+      return;
+    }
+    const { x, y } = this.center({ r: Math.floor(i / this.run.board.cols), c: i % this.run.board.cols });
+    const text = String(Math.max(0, timer));
+    let badge = this.candleBadges.get(i);
+    if (!badge) {
+      badge = this.add
+        .text(0, 0, text, {
+          fontFamily: "Verdana, sans-serif",
+          fontSize: `${Math.round(this.cell * 0.34)}px`,
+          fontStyle: "bold",
+          color: "#fff6d6",
+          stroke: "#0d0a1a",
+          strokeThickness: 4,
+          backgroundColor: "#1b1230d9",
+          padding: { x: 4, y: 1 },
+        })
+        .setOrigin(0.5)
+        .setDepth(16);
+      this.candleBadges.set(i, badge);
+    }
+    if (badge.text !== text) badge.setText(text);
+    badge.setPosition(x + this.cell * 0.28, y + this.cell * 0.3);
+    badge.setScale(Math.max(0.72, this.cell / 64));
+    badge.setColor(timer <= 2 ? "#ff6a6a" : "#fff6d6");
+  }
+
+  private dropCandle(i: number): void {
+    const badge = this.candleBadges.get(i);
+    if (!badge) return;
+    this.tweens.killTweensOf(badge);
+    badge.destroy();
+    this.candleBadges.delete(i);
   }
 
   private syncMark(cell: Cell, pos: Pos, i: number): void {
@@ -878,6 +945,7 @@ export class GameScene extends Phaser.Scene {
           score: this.run.score,
           cascade: this.run.cascade,
           movesLeft: this.run.movesLeft,
+          reason: this.run.lostBy,
           stats: this.qstats,
         }),
       );
@@ -1169,6 +1237,20 @@ export class GameScene extends Phaser.Scene {
           ring(this, ...this.xy(e.pos), 0xff5fa2, this.cell * 0.7);
           await this.beat(90);
           break;
+        case "candleTick":
+          // Ход потрачен — фитиль короче. Пульс на значке и тряска flames:
+          // игрок должен видеть, какая свеча догорает первой, без чтения чисел.
+          this.refreshCell(e.pos);
+          {
+            const badge = this.candleBadges.get(this.keyOf(e.pos));
+            if (badge) {
+              const s = badge.scale;
+              this.tweens.add({ targets: badge, scale: s * 1.35, duration: 90, yoyo: true });
+            }
+          }
+          if (e.timer <= 2) flash(this, 0xff6a6a, 0.08);
+          await this.beat(70);
+          break;
         case "shuffle": {
           // Тупик раньше разбирался молча: движок переставлял цвета, а сцена
           // узнавала об этом только финальной сверкой — на хвосте каскада часть
@@ -1235,6 +1317,7 @@ export class GameScene extends Phaser.Scene {
           break;
         case "lose":
           sfx.play("lose");
+          if (this.run.lostBy === "candle") banner(this, "Свеча догорела!", 0xff6a6a);
           this.cameras.main.shake(220, 0.008);
           await this.delay(180);
           break;
@@ -1639,6 +1722,13 @@ export class GameScene extends Phaser.Scene {
     const tone = e.destroyed ? 0xffe9a8 : 0xb9a6dd;
     if (sprite && e.destroyed) this.blockers.delete(i);
     const burst = (): void => {
+      if (e.kind === "candle" && e.destroyed) {
+        // Свеча не разлетается щебёнкой — она гаснет: дым кольцами вверх, значок догорает.
+        this.dropCandle(i);
+        for (let n = 0; n < 3; n++) {
+          this.time.delayedCall(n * 90, () => ring(this, x, y - n * this.cell * 0.22, 0xcfd6ff, this.cell * (0.4 + n * 0.18), 320));
+        }
+      }
       if (sprite) {
         if (e.destroyed) {
           this.tweens.add({
@@ -1747,16 +1837,20 @@ export class GameScene extends Phaser.Scene {
 
   /** React говорит, что игрок докупил ходы сверх бюджета: забег продолжается. */
   addMoves(n: number): void {
-    this.run.movesLeft += n;
-    this.inputs.push({ t: "moves", n });
+    // Продолжение ведёт движок: он же и гасит статус поражения, и заново зажигает
+    // сгоревшую свечу. Простое `movesLeft += n` оставляло забег проигранным.
     if (this.run.status === "lost") {
-      this.run.status = "playing";
+      continueRun(this.run, n);
       this.ended = false;
       this.armIdle();
       // Статистику проигранной части React уже получил в onFinish: без обнуления
       // собранные фишки и каскады ушли бы в задания второй раз поверх уже учтённых.
       this.qstats = emptyRunStats();
+    } else {
+      giveMoves(this.run, n);
     }
+    this.inputs.push({ t: "moves", n });
+    this.syncBoard(false);
     this.emitHud();
     banner(this, `+${n} ходов`, 0x46d6a8);
   }
@@ -1766,7 +1860,10 @@ export class GameScene extends Phaser.Scene {
     for (const it of list) {
       if (it.t === "swap") swap(this.run, it.a, it.b);
       else if (it.t === "booster") useBooster(this.run, it.kind, it.pos, it.second);
-      else this.run.movesLeft += it.n;
+      // Купленные в прошлой сессии ходы возвращаются через движок: снимок мог быть
+      // снят после продолжения, и без сброса статуса восстановленный забег остался
+      // бы «проигранным» — все свопы отвергались бы молча.
+      else continueRun(this.run, it.n);
       this.run.events.length = 0;
     }
     this.inputs = list.slice();

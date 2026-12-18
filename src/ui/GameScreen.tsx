@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getLevel, nextLevelId, progressionIndex } from "../game/levels";
 import { createRun, objectiveProgress } from "../game/engine";
 import { clearRun, FTUE_KEY, loadRun, saveRun, type ResumeSnapshot } from "../game/resume";
-import type { LevelDef, SpecialKind } from "../game/types";
+import type { LevelDef, LoseReason, SpecialKind } from "../game/types";
 import { BOOSTER_PRICE, winReward } from "../meta/economy";
 import { eventId } from "../meta/events";
 import { dayIndex, EVENT_LEVEL_MIN, RESCUE_AT, RESCUE_MOVES } from "../meta/save";
@@ -35,6 +35,8 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   const [runKey, setRunKey] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
   const [result, setResult] = useState<{ stars: number; score: number; noReward: boolean } | null>(null);
+  /** Поражение наступило от хода или от сгоревшей свечи — лист итога говорит разное. */
+  const [lostBy, setLostBy] = useState<LoseReason>();
   const [armed, setArmed] = useState<RunBooster | null>(null);
   const [askExit, setAskExit] = useState(false);
   // Недоигранный забег с прошлого входа: стартовый лист предложит продолжить.
@@ -97,6 +99,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         setPhase("won");
         haptic("success");
       } else {
+        setLostBy(r.reason ?? "moves");
         dispatch({ t: "fail", levelId: level.id });
         setPhase("lost");
         haptic("warning");
@@ -129,6 +132,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
     setPre(withPre);
     setHud(null);
     setResult(null);
+    setLostBy(undefined);
     setArmed(null);
     setRunKey((k) => k + 1);
     setPhase("play");
@@ -293,6 +297,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
       {phase === "lost" && (
         <LoseSheet
           movesCost={CONTINUE_COST}
+          lostBy={lostBy}
           rescued={rescued}
           toRescue={toRescue}
           onContinue={() => {

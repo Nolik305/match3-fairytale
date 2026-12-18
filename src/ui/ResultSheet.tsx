@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { progressionIndex } from "../game/levels";
 import { AD_COINS, SHARE_COINS, ENERGY_REFILL_GEMS } from "../meta/economy";
+import type { LoseReason } from "../game/types";
 import { RESCUE_MOVES, STREAK_TIERS } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
 import { share, showRewarded, haptic } from "../platform/vk";
@@ -171,6 +172,7 @@ export function LoseSheet({
   movesCost,
   rescued = false,
   toRescue = 0,
+  lostBy = "moves",
   onContinue,
   onReplay,
   onHome,
@@ -180,6 +182,8 @@ export function LoseSheet({
   rescued?: boolean;
   /** Сколько поражений осталось до защиты (0 — не считать). */
   toRescue?: number;
+  /** Чем кончился забег: пустая шкала ходов или сгоревшая свеча. */
+  lostBy?: LoseReason;
   onContinue: () => void;
   onReplay: () => void;
   onHome: () => void;
@@ -187,12 +191,17 @@ export function LoseSheet({
   const { state, dispatch } = useMeta();
   // «Заново» — это новая попытка, а значит сердце; жетон защиты платит вместо него.
   const canReplay = state.energy > 0 || rescued;
+  const byCandle = lostBy === "candle";
   return (
-    <Sheet title="Ходы кончились" tone="candy" onClose={onHome}>
-      <p className="mb-4 text-center text-[15px] opacity-85">Чуть-чуть не хватило. Возьми пять ходов поверх — и добей цель.</p>
+    <Sheet title={byCandle ? "Свеча догорела" : "Ходы кончились"} tone="candy" onClose={onHome}>
+      <p className="mb-4 text-center text-[15px] opacity-85">
+        {byCandle
+          ? "Фитиль догорел — и сказка кончилась бы раньше времени. Возьми пять ходов: свеча разгорится заново, и её можно будет потушить."
+          : "Чуть-чуть не хватило. Возьми пять ходов поверх — и добей цель."}
+      </p>
       <div className="flex flex-col gap-2">
         <button className="btn btn-gold btn-lg" disabled={state.coins < movesCost} onClick={onContinue}>
-          +5 ходов · {movesCost} монет
+          {byCandle ? "+5 ходов, свеча заново" : "+5 ходов"} · {movesCost} монет
         </button>
         <div className="flex gap-2">
           <button
