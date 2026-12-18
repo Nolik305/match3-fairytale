@@ -1,5 +1,5 @@
 import { ALL_KINDS } from "../src/game/constants";
-import { LEVELS, progressionIndex } from "../src/game/levels";
+import { PROGRESSION, progressionIndex } from "../src/game/levels";
 import type { BoosterKind, TileKind } from "../src/game/types";
 import { AD_COINS, BOOSTER_PRICE, ENERGY_REFILL_GEMS, SHARE_COINS, chests, winReward } from "../src/meta/economy";
 import {
@@ -53,12 +53,17 @@ import {
  */
 
 /** Потолки на сутки: накрутку рекламой и «поделиться» они останавливают. */
-const DAY_CAPS = { win: 120, watchAd: 12, share: 3, adEnergy: 3, wheelPaid: 5 };
+const DAY_CAPS = { win: 120, fail: 120, watchAd: 12, share: 3, adEnergy: 3, wheelPaid: 5 };
 /** Разумный предел одного забега: счётчики квестов не могут быть бесконечными. */
 const RUN = { perTile: 400, blockers: 400, specials: 200, boosters: 30, cascade: 30 };
 const SCORE_CAP = 50_000;
-/** Реклама после поражения платит `failReward`, у поздних уровней это больше 120. */
-const WATCH_AD_CAP = AD_COINS + 200;
+const LAST_LEVEL_ID = PROGRESSION[PROGRESSION.length - 1].id;
+/**
+ * Ролик платит либо фиксированные AD_COINS, либо удвоение награды за победу —
+ * на финальном уровне это больше сотни. Потолок обязан накрывать самый большой
+ * честный куш, иначе сервер молча урежет «удвоить за просмотр» на поздних уровнях.
+ */
+const WATCH_AD_CAP = Math.max(AD_COINS, winReward(LAST_LEVEL_ID, 3).coins);
 /** Забегов Coin Rush в сутки: один бесплатный и два за рекламу. */
 const RUSH_MAX = COIN_RUSH_AD_MAX + 1;
 /** Потолок серии побед: перенесённый сейв не может нести серию в миллион. */
@@ -189,8 +194,9 @@ export function sanitize(action: MetaAction, state: MetaState, ctx: SyncCtx): Ve
     }
 
     case "fail": {
-      // Поражение наград не платит, но ставит защиту уровня — жетон спасения.
-      // Номер обязан быть настоящим и открытым, иначе защита ушла на выдуманный уровень.
+      // Поражение не даёт ни звёзд, ни защиты сверх серии: куш редьюсер считает
+      // сам по номеру уровня. Номер обязан быть настоящим и открытым, иначе
+      // защита ушла на выдуманный уровень.
       const id = Number(action.levelId);
       if (!Number.isInteger(id) || id < 1) return bad("уровень не выбран");
       if (id >= EVENT_LEVEL_MIN) {
@@ -199,7 +205,12 @@ export function sanitize(action: MetaAction, state: MetaState, ctx: SyncCtx): Ve
         if (progressionIndex(id) < 0) return bad("такого уровня нет в кампании");
         if (progressionIndex(id) > progressionIndex(state.level)) return bad(`уровень ${id} ещё не открыт`);
       }
-      return { ok: true, action };
+      // Куш за поражение платит редьюсер, значит ветка стала печатать монеты:
+      // без счётчика бесконечные «сдался» на последнем открытом уровне кормили бы
+      // быстрее честных побед.
+      if (ctx.counter("fail", day) >= DAY_CAPS.fail) return bad("суточный потолок поражений");
+      ctx.bump("fail", day, 1);
+      return { ok: true, action: { t: "fail", levelId: id } };
     }
 
     case "runStats": {
@@ -436,7 +447,10 @@ export function clampSnapshot(raw: MetaState, now: number): MetaState {
   state.coins = clampInt(state.coins, 0, 5_000_000);
   state.gems = clampInt(state.gems, 0, 100_000);
   state.crowns = clampInt(state.crowns, 0, 1_000);
-  state.level = clampInt(state.level, 1, LEVELS.length);
+  // Фронтир — id на тропе, а не число: id идут не по порядку прохождения, поэтому
+  // выдуманный номер зажимаем в конец кампании, а не в «самый большой id».
+  const level = Math.floor(Number(state.level));
+  state.level = progressionIndex(level) >= 0 ? level : level > 1 ? LAST_LEVEL_ID : 1;
   state.energy = clampInt(state.energy, 0, ENERGY_MAX + 2);
   state.wins = clampInt(state.wins, 0, 1_000_000);
   state.totalScore = clampInt(state.totalScore, 0, 100_000_000);

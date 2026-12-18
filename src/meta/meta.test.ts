@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getLevel } from "../game/levels";
 import { dailyOffers, eventSteps, passTiers, tierForXp } from "./events";
-import { canBuy, chestReady, chests, winReward } from "./economy";
+import { canBuy, chestReady, chests, failReward, winReward } from "./economy";
 import { applyRunStats, dailyQuests, emptyRunStats, QUEST_CHEST } from "./quests";
 import {
   COIN_RUSH_CAP,
@@ -109,7 +109,7 @@ describe("сейв", () => {
     "после финала %i фронтир указывает на %i",
     (last, first, chapter) => {
       const state = { ...defaultMeta(T0), level: last };
-      const failed = reduce(state, { t: "fail", levelId: last, energy: true }, T0);
+      const failed = reduce(state, { t: "fail", levelId: last }, T0);
       expect(failed.level).toBe(last);
 
       const won = reduce(state, {
@@ -319,22 +319,32 @@ describe("защита автора после серии поражений", (
     eventId: "",
   });
 
+  it("утешительные монеты платит редьюсер, а сердце остаётся в силе", () => {
+    const s: MetaState = { ...defaultMeta(T0), energy: 3, coins: 100 };
+    const after = reduce(s, { t: "fail", levelId: 5 }, T0);
+    // Раньше куш уходил отдельным «watchAd»: каждое поражение съедало лимит
+    // настоящих роликов, а сумму диктовал экран.
+    expect(after.coins).toBe(100 + failReward(5).coins);
+    // Списано было ровно одно сердце — на старте попытки, а не на её провале.
+    expect(after.energy).toBe(3);
+  });
+
   it("три поражения на одном уровне выдают жетон и обнуляют серию", () => {
     let s = defaultMeta(T0);
-    s = reduce(s, { t: "fail", levelId: 7, energy: true }, T0);
-    s = reduce(s, { t: "fail", levelId: 7, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 7 }, T0);
+    s = reduce(s, { t: "fail", levelId: 7 }, T0);
     expect(s.rescueLevel).toBeNull();
     expect(s.failStreak).toBe(2);
-    s = reduce(s, { t: "fail", levelId: 7, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 7 }, T0);
     expect(s.rescueLevel).toBe(7);
     expect(s.failStreak).toBe(0);
   });
 
   it("поражение на другом уровне начинает серию заново, победа гасит", () => {
     let s = defaultMeta(T0);
-    s = reduce(s, { t: "fail", levelId: 3, energy: true }, T0);
-    s = reduce(s, { t: "fail", levelId: 3, energy: true }, T0);
-    s = reduce(s, { t: "fail", levelId: 4, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 3 }, T0);
+    s = reduce(s, { t: "fail", levelId: 3 }, T0);
+    s = reduce(s, { t: "fail", levelId: 4 }, T0);
     expect(s.failLevel).toBe(4);
     expect(s.failStreak).toBe(1);
     s = reduce(s, winOn(4), T0);
@@ -346,7 +356,7 @@ describe("защита автора после серии поражений", (
     let s: MetaState = { ...defaultMeta(T0), rescueLevel: 9 };
     s = reduce(s, { t: "consumeRescue" }, T0);
     expect(s.rescueLevel).toBeNull();
-    for (let i = 0; i < 3; i++) s = reduce(s, { t: "fail", levelId: 9, energy: true }, T0);
+    for (let i = 0; i < 3; i++) s = reduce(s, { t: "fail", levelId: 9 }, T0);
     expect(s.rescueLevel).toBe(9);
     s = reduce(s, winOn(9), T0);
     expect(s.rescueLevel).toBeNull();
@@ -354,9 +364,9 @@ describe("защита автора после серии поражений", (
 
   it("поражение сразу после выдачи не порождает конвейер защиты", () => {
     let s = defaultMeta(T0);
-    for (let i = 0; i < 3; i++) s = reduce(s, { t: "fail", levelId: 11, energy: true }, T0);
+    for (let i = 0; i < 3; i++) s = reduce(s, { t: "fail", levelId: 11 }, T0);
     s = reduce(s, { t: "consumeRescue" }, T0);
-    s = reduce(s, { t: "fail", levelId: 11, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 11 }, T0);
     expect(s.rescueLevel).toBeNull();
     expect(s.failStreak).toBe(1);
   });
@@ -448,7 +458,7 @@ describe("стрик побед", () => {
     let s = defaultMeta(T0);
     for (let i = 0; i < 3; i++) s = win(s);
     expect(s.streakAward).not.toBeNull();
-    s = reduce(s, { t: "fail", levelId: 4, energy: true }, T0);
+    s = reduce(s, { t: "fail", levelId: 4 }, T0);
     expect(s.streak).toBe(0);
     expect(s.streakAward).toBeNull();
     expect(s.streakBest).toBe(3);

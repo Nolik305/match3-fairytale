@@ -1,4 +1,4 @@
-import { LEVELS } from "../game/levels";
+import { PROGRESSION, progressionIndex } from "../game/levels";
 import type { BoosterKind } from "../game/types";
 import type { MetaState } from "./save";
 
@@ -18,13 +18,22 @@ export const BOOSTER_PRICE: Record<BoosterKind, { coins?: number; gems?: number;
   prePrism: { coins: 520, gems: 4, max: 3 },
 };
 
+/**
+ * Шаг награды — место уровня на тропе, сжатое в шкалу 75 шагов: под неё подобраны
+ * цены витрины, и с ростом кампании доход за уровень не должен расти вместе с ней.
+ * Ивент-уровни (9000+) лежат вне тропы и платят по верхнему шагу.
+ */
+const REWARD_STEPS = 75;
+
+function rewardStep(levelId: number): number {
+  const i = progressionIndex(levelId);
+  return i < 0 ? REWARD_STEPS : Math.max(1, Math.round(((i + 1) * REWARD_STEPS) / PROGRESSION.length));
+}
+
 /** Награда за победу: звёзды влияют сильнее номера уровня — хитрость для «ещё одного уровня». */
 export function winReward(levelId: number, stars: number): { coins: number; gems: number; xp: number; eventPoints: number } {
-  // Ивент-уровни идут отдельной нумерацией (9000+): их id в формуле дали бы
-  // тысячник монет за победу, поэтому считаем награду по длине кампании.
-  const id = Math.min(levelId, LEVELS.length);
   return {
-    coins: 45 + id * 5 + stars * 35,
+    coins: 45 + rewardStep(levelId) * 5 + stars * 35,
     gems: stars >= 3 ? 2 : stars >= 2 ? 1 : 0,
     xp: 40 + stars * 30,
     eventPoints: 20 + stars * 15,
@@ -33,10 +42,7 @@ export function winReward(levelId: number, stars: number): { coins: number; gems
 
 /** Утешительный куш за поражение: без него слитый уровень ощущается наказанием. */
 export function failReward(levelId: number): { coins: number } {
-  // Ивент-уровни идут отдельной нумерацией (9000+): по их id куш вырос бы до
-  // тысячник, поэтому считаем по длине кампании — как в winReward.
-  const id = Math.min(levelId, LEVELS.length);
-  return { coins: 20 + id * 2 };
+  return { coins: 20 + rewardStep(levelId) * 2 };
 }
 
 /** Подарки на карте за суммарные звёзды — веха каждые 15 звёзд, до упора. */

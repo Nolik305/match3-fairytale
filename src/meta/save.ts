@@ -1,6 +1,6 @@
 import type { BoosterKind, SpecialKind } from "../game/types";
 import { nextLevelId, progressionIndex } from "../game/levels";
-import { BOOSTER_PRICE, ENERGY_REFILL_GEMS } from "./economy";
+import { BOOSTER_PRICE, ENERGY_REFILL_GEMS, failReward } from "./economy";
 import { applyRunStats, dailyQuests, QUEST_CHEST, type QuestState, type RunStats } from "./quests";
 import { TEAM_STEPS, teamTotal, teamWeekId } from "./team";
 
@@ -339,7 +339,7 @@ export interface WinResult {
 
 export type MetaAction =
   | { t: "win"; result: WinResult; coins: number; gems: number; xp: number; eventPoints: number; eventId: string }
-  | { t: "fail"; levelId: number; energy: boolean }
+  | { t: "fail"; levelId: number }
   | { t: "spendEnergy"; levelId: number }
   | { t: "buy"; offer: ShopPurchase; price: { coins?: number; gems?: number }; id: string }
   | { t: "useBooster"; kind: BoosterKind | SpecialKind }
@@ -454,6 +454,10 @@ export function reduce(state: MetaState, action: MetaAction, now = Date.now()): 
       // Любое поражение гасит победную серию — иначе лестница была бы «однажды и навсегда».
       next.streak = 0;
       next.streakAward = null;
+      // Утешительный куш платит редьюсер, а не отдельное действие из UI: раньше
+      // он уходил как «награда за рекламу» и съедал суточный лимит настоящих
+      // роликов, а сумму диктовал экран.
+      next.coins += failReward(action.levelId).coins;
       // Считаем только серию на одном уровне: поражение на другом начинает заново.
       if (action.levelId !== next.failLevel) {
         next.failLevel = action.levelId;

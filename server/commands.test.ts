@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_KINDS } from "../src/game/constants";
-import { LEVELS, PROGRESSION } from "../src/game/levels";
+import { PROGRESSION } from "../src/game/levels";
 import { AD_COINS, BOOSTER_PRICE, SHARE_COINS, chests, winReward } from "../src/meta/economy";
 import { WHEEL_SPIN_GEMS, dailyOffers, eventId, wheelPrizes } from "../src/meta/events";
 import { dayIndex, defaultMeta, type MetaAction, type MetaState } from "../src/meta/save";
@@ -185,10 +185,21 @@ describe("подарки, реклама, колесо", () => {
   it("реклама ограничена потолком и суточным лимитом", () => {
     const c = ctx();
     const r = sanitize({ t: "watchAd", coins: 1e9 }, defaultMeta(), c);
-    expect(r.ok && r.action.t === "watchAd" && r.action.coins).toBe(AD_COINS + 200);
+    // Потолок = самый дорогой честный куш: удвоение победы финального уровня.
+    expect(r.ok && r.action.t === "watchAd" && r.action.coins).toBe(winReward(PROGRESSION[PROGRESSION.length - 1].id, 3).coins);
     const day = dayIndex(c.now);
     for (let i = 0; i < 12; i += 1) c.bump("watchAd", day, 1);
     expect(sanitize({ t: "watchAd", coins: AD_COINS }, defaultMeta(), c).ok).toBe(false);
+  });
+
+  it("поражение платит по номеру уровня и упирается в суточный потолок", () => {
+    const c = ctx();
+    const state = { ...defaultMeta(), level: 30 };
+    const r = sanitize({ t: "fail", levelId: 30 }, state, c);
+    // Сумму диктует сервер: клиентские монеты за сдачу до редьюсера не доходят.
+    expect(r.ok && r.action.t === "fail" && r.action.levelId).toBe(30);
+    for (let i = 0; i < 120; i += 1) c.bump("fail", dayIndex(c.now), 1);
+    expect(sanitize({ t: "fail", levelId: 30 }, state, c).ok).toBe(false);
   });
 
   it("«поделиться» платит не больше SHARE_COINS и не чаще трёх раз в сутки", () => {
@@ -257,9 +268,18 @@ describe("очередь и перенос", () => {
     expect(state.coins).toBe(5_000_000);
     expect(state.gems).toBe(100_000);
     expect(state.crowns).toBe(1_000);
-    expect(state.level).toBe(LEVELS.length);
+    expect(state.level).toBe(PROGRESSION[PROGRESSION.length - 1].id);
     expect(state.energy).toBe(7);
     expect(state.wins).toBe(1_000_000);
+  });
+
+  it("фронтир переноса — id с тропы, а не самый большой номер", () => {
+    const now = Date.now();
+    expect(clampSnapshot({ ...defaultMeta(), level: 150 }, now).level).toBe(150);
+    expect(clampSnapshot({ ...defaultMeta(), level: 47 }, now).level).toBe(47);
+    expect(clampSnapshot({ ...defaultMeta(), level: 151 }, now).level).toBe(PROGRESSION[PROGRESSION.length - 1].id);
+    expect(clampSnapshot({ ...defaultMeta(), level: -5 }, now).level).toBe(1);
+    expect(clampSnapshot({ ...defaultMeta(), level: "x" as unknown as number }, now).level).toBe(1);
   });
 
   it("перенесённые звёзды зажимаются тройкой", () => {
