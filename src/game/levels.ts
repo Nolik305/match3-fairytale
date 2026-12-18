@@ -344,7 +344,10 @@ const HAND: LevelDef[] = [
   make(46, 1, "Живая изгородь", {
     moves: 30, kinds: GARDEN,
     objectives: [{ type: "collect", kind: "mirror", count: 30 }, { type: "blocker", kind: "ice", count: 16 }],
-    blockers: [blocker("ice", diamondRing(3), 1)],
+    // Первая свеча кампании: одна, фитиль в две трети бюджета — хватает на цель,
+    // но тратить ходы впустую уже нельзя.
+    blockers: [blocker("ice", diamondRing(3), 1), blocker("candle", [[0, 3]], 1, 20)],
+    hint: "Свеча горит каждый ход. Собери совпадение рядом и погаси её, пока фитиль не догорел.",
   }),
   make(47, 1, "Страж сада", {
     moves: 34, kinds: GARDEN,
@@ -401,7 +404,9 @@ const HAND: LevelDef[] = [
     blockers: [
       blocker("bubble", columns([0, 6]).filter(([r]) => r % 2 === 0), 1),
       blocker("lock", [[5, 1], [5, 5], [3, 2], [3, 4]]),
+      blocker("candle", [[4, 3]], 1, 22),
     ],
+    hint: "Свеча считает ходы, даже когда цель почти готова: погаси её ударом рядом.",
   }),
   make(54, 2, "Королева башни", {
     moves: 36, kinds: TOWER,
@@ -439,7 +444,10 @@ const HAND: LevelDef[] = [
   make(58, 3, "Медвежья тропа", {
     moves: 30, kinds: FOREST,
     objectives: [{ type: "collect", kind: "wand", count: 24 }, { type: "blocker", kind: "chains", count: 3 }],
-    blockers: [blocker("chains", [[2, 3], [4, 3], [6, 3]], 1)],
+    // Свеча стоит над цепями: сбивая цепи в колонне, игрок тушит её сам — урок
+    // ложится на механику, которую он уже знает.
+    blockers: [blocker("chains", [[2, 3], [4, 3], [6, 3]], 1), blocker("candle", [[0, 3]], 1, 20)],
+    hint: "Свеча над цепями гаснет от того же удара, что рвёт их. Не тяни до последнего фитиля.",
   }),
   make(59, 3, "Рубка", {
     moves: 34, kinds: FOREST,

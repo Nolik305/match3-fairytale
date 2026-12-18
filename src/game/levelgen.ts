@@ -98,6 +98,9 @@ export const CHAPTER_PLANS: ChapterPlan[] = [
       { kind: "lock", from: 0.35, cells: [4, 12], layers: [1, 2] },
     ],
     items: [{ kind: "mushroom", from: 0.3, count: [3, 6] }],
+    // Свеча приходит в самый конец главы: одна, с длинным фитилём. Здесь она
+    // учит считать ходы, а не решает забег.
+    candles: { from: 0.88, cells: [1, 1], timer: [0.8, 0.72] },
     slimeFrom: 2,
     forms: ["stripes", "block", "diamond", "diamond-ring", "frame", "corners", "scatter", "sides"],
     names: [
@@ -116,6 +119,9 @@ export const CHAPTER_PLANS: ChapterPlan[] = [
       { kind: "bubble", from: 0.3, cells: [6, 14], layers: [1, 1] },
     ],
     items: [{ kind: "honey", from: 0.3, count: [3, 6] }],
+    // Во второй главе свеча выходит парой в последних слотах: фитиль короче
+    // бюджета, но запас на ошибку ещё остаётся.
+    candles: { from: 0.78, cells: [1, 2], timer: [0.76, 0.64] },
     slimeFrom: 2,
     forms: ["stripes", "columns", "block", "diamond", "checker", "frame", "scatter", "sides"],
     names: [
@@ -135,6 +141,9 @@ export const CHAPTER_PLANS: ChapterPlan[] = [
       { kind: "slime", from: 0.2, cells: [3, 10], layers: [1, 1] },
     ],
     items: [{ kind: "lantern", from: 0.3, count: [3, 5] }],
+    // В лесу свеча горит с середины главы: к этому месту игрок уже умел её
+    // тушить в саду и башне, здесь она стоит между цепями и камнем.
+    candles: { from: 0.6, cells: [1, 2], timer: [0.72, 0.55] },
     slimeFrom: 0.2,
     forms: ["stripes", "columns", "block", "diamond", "checker", "frame", "scatter", "sides", "diamond-ring"],
     names: [
@@ -182,6 +191,12 @@ export const CHAPTER_PLANS: ChapterPlan[] = [
       { kind: "acorn", from: 0, count: [1, 2] },
       { kind: "egg", from: 0.15, count: [1, 2] },
     ],
+    // Финал кампании: свечи с первых генерируемых слотов и до трёх к концу,
+    // фитиль к финалу меньше половины бюджета. Механику объяснила глава 4, здесь
+    // она давит — но нижняя граница фитиля оставлена такой, чтобы забег
+    // выигрывался до 90 % ходов: три свечи с фитилём 11 вынуждают единственный
+    // маршрут и на замере дают «впритык».
+    candles: { from: 0.15, cells: [1, 3], timer: [0.68, 0.42] },
     slimeFrom: 0,
     forms: ["stripes", "columns", "block", "diamond", "checker", "frame", "scatter", "sides", "diamond-ring", "corners"],
     names: [
