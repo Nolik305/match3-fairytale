@@ -17,5 +17,6 @@
     "noEmit": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "server", "tools", "vite.config.ts"]
+  "include": ["src", "server", "tools", "vite.config.ts"],
+  "exclude": ["tools/out"]
 }
