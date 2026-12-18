@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { boardRank, hallRivals, mergeHall, type BoardRow } from "../meta/leaders";
 import { useMeta } from "../meta/useMeta";
-import { APP_LINK, getFriends, getSelf, inviteAll, inviteMate, showLeaderBoard, type VkMate } from "../platform/vk";
+import { APP_LINK, bridgeFailure, getFriends, getSelf, inviteAll, inviteMate, showLeaderBoard, type VkMate } from "../platform/vk";
 import { Icon } from "./Sprite";
 import { Sheet } from "./Sheet";
 
@@ -71,7 +71,7 @@ export function LeadersSheet({ onClose }: { onClose: () => void }) {
     setMates(undefined);
     const fs = await getFriends();
     setMates(fs);
-    if (!fs) setNote("VK не отдал друзей: окно разрешения нужно принять, а таблица доступна только внутри VK.");
+    if (!fs) setNote(`Друзья не получены: ${bridgeFailure() ?? "причина неизвестна"}.`);
   }
 
   return (
@@ -118,7 +118,7 @@ export function LeadersSheet({ onClose }: { onClose: () => void }) {
               </button>
             </>
           )}
-          {mates === null && <p className="text-[13px] opacity-80">Друзья доступны только внутри VK и после разрешения в диалоге.</p>}
+          {mates === null && <p className="text-[13px] opacity-80">Список друзей не получен — смотри причину ниже.</p>}
           {mates && (
             <>
               <ul className="space-y-1">
@@ -151,7 +151,7 @@ export function LeadersSheet({ onClose }: { onClose: () => void }) {
               className="btn btn-gold"
               onClick={() => {
                 void showLeaderBoard(state.totalScore).then((ok) => {
-                  if (!ok) setNote("Таблица открывается только внутри VK, когда лидерборд включён в настройках приложения.");
+                  if (!ok) setNote(`Таблица VK не открылась: ${bridgeFailure() ?? "причина неизвестна"}.`);
                 });
               }}
             >

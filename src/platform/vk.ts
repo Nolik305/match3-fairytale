@@ -78,6 +78,24 @@ export function isVK(): boolean {
 }
 
 /**
+ * Причина свежего провала VK-метода — для подсказок в UI. Пустая, если метод
+ * ещё не звали или он прошёл: catch у моста молчит, и без этой строки игрок
+ * видел бы одну и ту же догадку «надо внутри VK» при самом разных сбоях.
+ */
+let lastBridgeFailure: string | null = null;
+
+export function bridgeFailure(): string | null {
+  return lastBridgeFailure;
+}
+
+function bridgeErrorText(e: unknown): string {
+  const typed = e as { error_type?: string } | null | undefined;
+  if (typed?.error_type) return `VK отклонил запрос (${typed.error_type})`;
+  if (e instanceof Error && e.message) return e.message === "timeout" ? "VK не ответил вовремя" : e.message;
+  return "неизвестная ошибка моста";
+}
+
+/**
  * Нативный лидерборд VK: контейнер сам хранит рекорды игроков и рисует вкладки
  * «Глобальный» / «Друзья» / «Боты» — свой бэкенд под таблицу не нужен. Метод
  * существует только внутри VK и требует включённого лидерборда в настройках
@@ -85,13 +103,23 @@ export function isVK(): boolean {
  * подсказку, а не пустоту.
  */
 export async function showLeaderBoard(userResult: number): Promise<boolean> {
-  if (!inVK || !bridge.supports("VKWebAppShowLeaderBoardBox")) return false;
+  lastBridgeFailure = null;
+  if (!inVK) {
+    lastBridgeFailure = "Игра открыта вне мини-аппа VK: нет подписанных launch-параметров.";
+    return false;
+  }
+  if (!bridge.supports("VKWebAppShowLeaderBoardBox")) {
+    lastBridgeFailure = "Клиент VK не поддерживает VKWebAppShowLeaderBoardBox — проверь, что лидерборд включён в настройках приложения.";
+    return false;
+  }
   try {
     const res = await bridge.send("VKWebAppShowLeaderBoardBox", {
       user_result: Math.max(0, Math.floor(userResult)),
     });
+    if (!res.success) lastBridgeFailure = "VK вернул success: false — таблица не открылась.";
     return !!res.success;
-  } catch {
+  } catch (e) {
+    lastBridgeFailure = bridgeErrorText(e);
     return false;
   }
 }
@@ -141,11 +169,20 @@ export async function getSelf(): Promise<VkMate | null> {
  * их рисует нативная таблица (showLeaderBoard).
  */
 export async function getFriends(): Promise<VkMate[] | null> {
-  if (!inVK || !bridge.supports("VKWebAppGetFriends")) return null;
+  lastBridgeFailure = null;
+  if (!inVK) {
+    lastBridgeFailure = "Игра открыта вне мини-аппа VK: нет подписанных launch-параметров.";
+    return null;
+  }
+  if (!bridge.supports("VKWebAppGetFriends")) {
+    lastBridgeFailure = "Клиент VK не поддерживает VKWebAppGetFriends.";
+    return null;
+  }
   try {
     const res = await withTimeout(bridge.send("VKWebAppGetFriends", { multi: true }), 30_000);
     return res.users.map((u) => ({ id: u.id, name: `${u.first_name} ${u.last_name ? u.last_name[0] + "." : ""}`.trim(), photo: u.photo_200 ?? "" }));
-  } catch {
+  } catch (e) {
+    lastBridgeFailure = bridgeErrorText(e);
     return null;
   }
 }
