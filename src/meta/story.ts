@@ -77,10 +77,10 @@ export const STORY_SCENES: StoryScene[] = [
   },
 ];
 
-/** Последняя глава — после неё играется финальная сцена. */
+/** По финалу, а не по всем уровням: ветеран оставил позади вставные, а прошлую главу карта уже не показывает. */
 export function chapterCleared(state: MetaState, chapter: number): boolean {
   const levels = levelsOfChapter(chapter);
-  return levels.length > 0 && levels.every((l) => (state.stars[l.id] ?? 0) > 0);
+  return levels.length > 0 && (state.stars[levels[levels.length - 1].id] ?? 0) > 0;
 }
 
 /**

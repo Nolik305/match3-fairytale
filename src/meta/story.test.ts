@@ -41,12 +41,15 @@ describe("сюжетные вставки", () => {
     expect(pendingStory({ ...s, storySeen: [...seen, "fin"] })).toBeNull();
   });
 
-  it("chapterCleared требует звёзды на всех уровнях главы", () => {
+  it("глава закрыта её финалом: пропущенные ветераном вставные уровни сцену не держат", () => {
     const s = defaultMeta(T0);
-    const partial = { ...s, stars: { 1: 3, 2: 1 } };
-    expect(chapterCleared(partial, 1)).toBe(false);
-    const full = { ...s, stars: Object.fromEntries(levelsOfChapter(1).map((l) => [l.id, 1])) };
-    expect(chapterCleared(full, 1)).toBe(true);
+    const path = levelsOfChapter(1);
+    const allButFinale = { ...s, stars: Object.fromEntries(path.slice(0, -1).map((l) => [l.id, 3])) };
+    expect(chapterCleared(allButFinale, 1)).toBe(false);
+    // Сейв кампании на 75 уровней: звёзды только на рукописных, финал пройден.
+    const veteran = { ...s, wins: 15, storySeen: ["ch1"], stars: Object.fromEntries(path.filter((l) => l.id < 76).map((l) => [l.id, 3])) };
+    expect(chapterCleared(veteran, 1)).toBe(true);
+    expect(pendingStory(veteran)?.id).toBe("ch2");
   });
 
   it("seenStory идемпотентен, старый сейв дозаполняется", () => {

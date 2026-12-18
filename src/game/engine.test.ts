@@ -6,7 +6,7 @@ import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
 import { mulberry32 } from "./rng";
 import type { RunInput } from "./resume";
 import { eventLevel } from "../meta/events";
-import { LEVELS, PROGRESSION, nextLevelId, progressionIndex } from "./levels";
+import { CHAPTERS, LEVELS, PROGRESSION, levelsOfChapter, mechanicsOf, nextLevelId, progressionIndex } from "./levels";
 import { BOARD_COLS, BOARD_ROWS, type BlockerKind, type Board, type Cell, type LevelDef, type Pos, type RunState, type SpecialKind, type TileKind } from "./types";
 
 /**
@@ -781,8 +781,9 @@ describe("цели и исход", () => {
 });
 
 describe("кампейн", () => {
-  it("75 уровней собираются без готовых линий и с ходом", () => {
-    expect(LEVELS).toHaveLength(75);
+  it("150 уровней собираются без готовых линий и с ходом", () => {
+    expect(LEVELS).toHaveLength(150);
+    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(LEVELS.length);
     for (const level of LEVELS) {
       const run = createRun(level, { seed: level.id * 7919 });
       expect(run.board.cells).toHaveLength(level.rows * level.cols);
@@ -959,17 +960,49 @@ describe("кампейн", () => {
   });
 
   it("тропа идёт по главам, а не по id: финал главы открывает следующую", () => {
-    // Вставные уровни 41–75 идут внутри своей главы после исторических 1–40.
-    // Значит, после 8-го уровня сада (id 8) следующий — id 41, а не 9.
-    expect(PROGRESSION.slice(0, 15).map((l) => l.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 41, 42, 43, 44, 45, 46, 47]);
-    expect(nextLevelId(8)).toBe(41);
-    expect(nextLevelId(47)).toBe(9); // конец главы 1 → начало главы 2
-    expect(nextLevelId(75)).toBeNull(); // последний уровень кампании
+    expect(nextLevelId(47)).toBe(9);
+    expect(nextLevelId(54)).toBe(17);
+    expect(nextLevelId(61)).toBe(25);
+    expect(nextLevelId(68)).toBe(33);
+    expect(nextLevelId(75)).toBeNull();
+    for (const c of CHAPTERS) {
+      const path = levelsOfChapter(c.id);
+      expect(path, `глава ${c.id}`).toHaveLength(30);
+      expect(path.every((l) => l.chapter === c.id)).toBe(true);
+      // Рукописные — в прежнем порядке: фронт старого сейва оставляет позади ровно пройденные уроки.
+      const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+      const hand = [...range((c.id - 1) * 8 + 1, c.id * 8), ...range(41 + (c.id - 1) * 7, 40 + c.id * 7)];
+      expect(path.filter((l) => l.id < 76).map((l) => l.id), `глава ${c.id}: порядок уроков`).toEqual(hand);
+      expect(path[path.length - 1].id, `глава ${c.id}: финал рукописный и последний`).toBe(hand[hand.length - 1]);
+    }
     for (let i = 0; i < PROGRESSION.length; i++) {
       expect(nextLevelId(PROGRESSION[i].id)).toBe(PROGRESSION[i + 1]?.id ?? null);
     }
     // Позиции строго растут вдоль тропы независимо от id.
     expect(PROGRESSION.map((l) => progressionIndex(l.id))).toEqual(PROGRESSION.map((_, i) => i));
+  });
+
+  it("конвейер вплетён между уроками: без стены, без механик до урока, новинку сразу тренируют", () => {
+    const taught = new Set<string>();
+    let wall = 0;
+    PROGRESSION.forEach((level, i) => {
+      if (level.id < 76) {
+        wall = 0;
+        const fresh = mechanicsOf(level).filter((m) => !taught.has(m));
+        fresh.forEach((m) => taught.add(m));
+        for (const m of fresh) {
+          const drills = levelsOfChapter(level.chapter).filter((l) => l.id >= 76 && mechanicsOf(l).includes(m));
+          if (!drills.length) continue;
+          const next = PROGRESSION.slice(i + 1, i + 4).filter((l) => l.id >= 76 && mechanicsOf(l).includes(m));
+          expect(next.length, `урок ${level.id} (${m}): в трёх следующих нет тренировки`).toBeGreaterThan(0);
+        }
+        return;
+      }
+      wall++;
+      expect(wall, `перед уровнем ${level.id} стена конвейера`).toBeLessThanOrEqual(3);
+      const unknown = mechanicsOf(level).filter((m) => !taught.has(m));
+      expect(unknown, `уровень ${level.id} раньше урока`).toEqual([]);
+    });
   });
 });
 

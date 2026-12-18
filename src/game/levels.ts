@@ -1,4 +1,6 @@
-import { BOARD_COLS, BOARD_ROWS, type BlockerKind, type LevelDef, type TileKind } from "./types";
+import { BOARD_COLS, BOARD_ROWS, type LevelDef, type TileKind } from "./types";
+import { band, bands, blocker, checker, columns, corners, diamond, diamondRing, every, frame, rect, without } from "./levelKit";
+import { GENERATED_LEVELS } from "./levelsGenerated";
 
 export interface ChapterDef {
   id: number;
@@ -23,107 +25,6 @@ const FOREST: TileKind[] = ["apple", "crown", "mirror", "key", "potion", "wand",
 const CAVE: TileKind[] = ["apple", "mirror", "key", "potion", "wand", "rose"];
 const CASTLE: TileKind[] = ["apple", "crown", "mirror", "key", "potion", "wand", "rose"];
 
-type Cells = [number, number][];
-
-function rect(r0: number, c0: number, r1: number, c1: number): Cells {
-  const out: Cells = [];
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) out.push([r, c]);
-  return out;
-}
-
-function band(row: number): Cells {
-  const out: Cells = [];
-  for (let c = 0; c < BOARD_COLS; c++) out.push([row, c]);
-  return out;
-}
-
-function columns(picks: number[]): Cells {
-  const out: Cells = [];
-  for (const c of picks) {
-    for (let r = 0; r < BOARD_ROWS; r++) out.push([r, c]);
-  }
-  return out;
-}
-
-function frame(): Cells {
-  const out: Cells = [];
-  for (let r = 0; r < BOARD_ROWS; r++) {
-    for (let c = 0; c < BOARD_COLS; c++) {
-      if (r === 0 || c === 0 || r === BOARD_ROWS - 1 || c === BOARD_COLS - 1) out.push([r, c]);
-    }
-  }
-  return out;
-}
-
-function checker(parity: number): Cells {
-  const out: Cells = [];
-  for (let r = 0; r < BOARD_ROWS; r++) for (let c = 0; c < BOARD_COLS; c++) if ((r + c) % 2 === parity) out.push([r, c]);
-  return out;
-}
-
-function diamond(radius: number): Cells {
-  const cr = (BOARD_ROWS - 1) / 2;
-  const cc = (BOARD_COLS - 1) / 2;
-  const out: Cells = [];
-  for (let r = 0; r < BOARD_ROWS; r++) {
-    for (let c = 0; c < BOARD_COLS; c++) {
-      if (Math.abs(r - cr) + Math.abs(c - cc) <= radius) out.push([r, c]);
-    }
-  }
-  return out;
-}
-
-function every(cells: Cells, step: number): Cells {
-  return cells.filter((_, i) => i % step === 0);
-}
-
-/** Четыре угла поля: там обычно стоит камень, и замок поверх камня не вешают. */
-function corners(): Cells {
-  return [
-    [0, 0],
-    [0, BOARD_COLS - 1],
-    [BOARD_ROWS - 1, 0],
-    [BOARD_ROWS - 1, BOARD_COLS - 1],
-  ];
-}
-
-/**
- * Убрать занятые клетки из списка. Клетка-заглушка (камень, ящик, цепи) фишки не
- * несёт, поэтому замок, лёд или слизь поверх неё бессмысленны: сломав такой
- * «замок», игрок оставляет дыру, которую нечем заполнить. Раньше такие пересечения
- * молча теряли блокера — последний перезаписывал первый, — и камень с замком на
- * одной клетке давал незыблемую пустоту.
- */
-function without(cells: Cells, banned: Cells): Cells {
-  const set = new Set(banned.map(([r, c]) => `${r}:${c}`));
-  return cells.filter(([r, c]) => !set.has(`${r}:${c}`));
-}
-
-/**
- * Целые ряды заморозки. Шахматка для замораживающих блокеров не годится: свободные
- * клетки остаются только по диагонали, а своп требует соседства — поле без единого
- * хода. Полосы оставляют соседние клетки рядом, и цель всё ещё берётся.
- */
-function bands(picks: number[]): Cells {
-  const out: Cells = [];
-  for (const r of picks) out.push(...band(r));
-  return out;
-}
-
-/**
- * Ромб без сердцевины. У замораживающего блокера обязан быть сосед без блокера:
- * клетка в центре ромба со всех сторон обставлена таким же льдом, и разбить её
- * соседним совпадением невозможно в принципе.
- */
-function diamondRing(radius: number): Cells {
-  const core = new Set(diamond(1).map(([r, c]) => `${r}:${c}`));
-  return diamond(radius).filter(([r, c]) => !core.has(`${r}:${c}`));
-}
-
-function blocker(kind: BlockerKind, cells: Cells, layers?: number) {
-  return { kind, cells, layers };
-}
-
 interface Shape {
   moves: number;
   kinds: TileKind[];
@@ -139,12 +40,12 @@ function make(id: number, chapter: number, name: string, shape: Shape): LevelDef
 }
 
 /**
- * 75 уровней, по 15 на главу. Механики открываются по главам: лёд → замки → ящики
- * → цепи и камень → слизь → ингредиенты. Финал главы — пятнадцатый уровень.
+ * Рукописные уровни, по 15 на главу; последний в главе — её финал. Механики
+ * открываются по главам: лёд → замки → ящики → цепи и камень → слизь → ингредиенты.
  * Id 1–40 исторические (на них написаны сейвы), вставные 41–75 идут внутри своей
  * главы после восьмого: порядок прохождения задаёт PROGRESSION, а не id.
  */
-export const LEVELS: LevelDef[] = [
+const HAND: LevelDef[] = [
   // ── Глава 1. Заколдованный сад ────────────────────────────────────────────
   make(1, 1, "Первая грядка", {
     moves: 22, kinds: GARDEN.slice(0, 4),
@@ -403,7 +304,7 @@ export const LEVELS: LevelDef[] = [
       blocker("lock", every(without(frame(), corners().concat(columns([1, 5]), diamond(3))), 4)),
     ],
     slime: { perMove: 2 },
-    hint: "Финал главы: три цели сразу. Комбинуй призму с бомбой.",
+    hint: "Три цели сразу. Комбинуй призму с бомбой.",
   }),
 
   // ── Вставные уровни 41–75: продолжение глав (id не пересекаются со старыми) ──
@@ -696,18 +597,69 @@ export const LEVELS: LevelDef[] = [
   }),
 ];
 
-export const LEVELS_PER_CHAPTER = 15;
-
-export function levelsOfChapter(chapter: number): LevelDef[] {
-  return LEVELS.filter((l) => l.chapter === chapter);
+/** Механики уровня — виды блокеров и предметов: по ним тропа знает, что уже объяснено. */
+export function mechanicsOf(level: LevelDef): string[] {
+  return [...new Set([...(level.blockers ?? []).map((g) => g.kind), ...(level.items ?? []).map((g) => g.kind)])];
 }
 
 /**
- * Порядок прохождения: главы подряд, внутри главы вставные id идут после
- * исторических. Сейвы хранят frontier в id, но сравнивать id нельзя —
- * сравнивай позиции здесь.
+ * Тропа главы: рукописные уроки по порядку, а уровни конвейера вплетены между ними
+ * примерно поровну. Подряд пятнадцатью они стояли стеной, и новая механика
+ * следующего урока ждала за ней полглавы. Уровень конвейера встаёт только после
+ * урока каждой своей механики; сразу после урока идут те, что её тренируют, но
+ * из ближайших по сложности, чтобы не прыгнуть в конец главы. Финал — последним.
  */
-export const PROGRESSION: LevelDef[] = CHAPTERS.flatMap((c) => levelsOfChapter(c.id));
+function weave(hand: LevelDef[], generated: LevelDef[], known: Set<string>): LevelDef[] {
+  const lessons = hand.slice(0, -1);
+  const finale = hand[hand.length - 1];
+  const pool = [...generated].sort((a, b) => a.id - b.id);
+  const trail: LevelDef[] = [];
+  const practice = new Map<string, number>();
+  const take = (): boolean => {
+    const open = pool.filter((l) => mechanicsOf(l).every((m) => known.has(m))).slice(0, 5);
+    if (!open.length) return false;
+    const due = [...practice.keys()].reverse().filter((m) => practice.get(m)! > 0);
+    const pick = due.map((m) => open.find((l) => mechanicsOf(l).includes(m))).find((l) => l) ?? open[0];
+    pool.splice(pool.indexOf(pick), 1);
+    for (const m of mechanicsOf(pick)) if (practice.has(m)) practice.set(m, practice.get(m)! - 1);
+    trail.push(pick);
+    return true;
+  };
+  lessons.forEach((lesson, i) => {
+    trail.push(lesson);
+    const taught = mechanicsOf(lesson).filter((m) => !known.has(m));
+    for (const m of taught) {
+      known.add(m);
+      practice.set(m, 2);
+    }
+    const want = Math.round(pool.length / (lessons.length - i)) + (taught.length ? 1 : 0);
+    for (let n = 0; n < want && take(); n++);
+  });
+  for (const m of mechanicsOf(finale)) known.add(m);
+  return [...trail, ...pool, finale];
+}
+
+const BY_CHAPTER = (() => {
+  const known = new Set<string>();
+  return new Map(
+    CHAPTERS.map((c): [number, LevelDef[]] => [
+      c.id,
+      weave(HAND.filter((l) => l.chapter === c.id), GENERATED_LEVELS.filter((l) => l.chapter === c.id), known),
+    ]),
+  );
+})();
+
+export const LEVELS: LevelDef[] = CHAPTERS.flatMap((c) => BY_CHAPTER.get(c.id)!);
+
+export function levelsOfChapter(chapter: number): LevelDef[] {
+  return BY_CHAPTER.get(chapter) ?? [];
+}
+
+/**
+ * Порядок прохождения: главы подряд, внутри главы — тропа из BY_CHAPTER. Сейвы
+ * хранят frontier в id, но сравнивать id нельзя — сравнивай позиции здесь.
+ */
+export const PROGRESSION: LevelDef[] = LEVELS;
 
 const POS_BY_ID = new Map(PROGRESSION.map((l, i) => [l.id, i]));
 
