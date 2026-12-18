@@ -7,6 +7,7 @@ import { BOOSTER_PRICE, winReward } from "../meta/economy";
 import { eventId } from "../meta/events";
 import { dayIndex, EVENT_LEVEL_MIN, RESCUE_AT, RESCUE_MOVES } from "../meta/save";
 import { useMeta } from "../meta/useMeta";
+import { shout as shoutVoice, type Voice } from "../meta/voices";
 import { haptic, isVK } from "../platform/vk";
 import { prewarmTextures } from "../phaser/BootScene";
 import { GameCanvas, type BoardHandle } from "./GameCanvas";
@@ -46,6 +47,10 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   const [ftue, setFtue] = useState(false);
   // Защита активна в текущем забеге: жетон одноразовый, а бонус живёт до конца попытки.
   const [rescueOn, setRescueOn] = useState(false);
+  /** Выкрик героя в забеге: пузырь над полем, четыре секунды и вон. */
+  const [shoutV, setShoutV] = useState<{ v: Voice; id: number } | null>(null);
+  const shoutTimer = useRef(0);
+  const shouted = useRef<Set<string>>(new Set());
   const board = useRef<BoardHandle | null>(null);
   /** Замок на один тик: снимается, когда новый забег уже смонтирован. */
   const lock = useRef(false);
@@ -107,6 +112,40 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
     },
     [dispatch, level.id, isEvent, eventDoneToday],
   );
+
+  const say = useCallback((kind: Parameters<typeof shoutVoice>[0]) => {
+    const v = shoutVoice(kind);
+    const id = Date.now();
+    setShoutV({ v, id });
+    window.clearTimeout(shoutTimer.current);
+    shoutTimer.current = window.setTimeout(() => setShoutV((c) => (c && c.id === id ? null : c)), 4000);
+  }, []);
+
+  // На новый забег выкрики копятся заново: один на тип события, иначе фитиль
+  // кричал бы на каждом тике HUD.
+  useEffect(() => {
+    shouted.current = new Set();
+    setShoutV(null);
+  }, [runKey]);
+  useEffect(() => () => window.clearTimeout(shoutTimer.current), []);
+
+  // Выкрик слушает HUD: свеча в начале забега, огарок фитиля, последние ходы, каскад.
+  useEffect(() => {
+    if (phase !== "play" || !hud) return;
+    const fire = (kind: Parameters<typeof shoutVoice>[0]): void => {
+      if (shouted.current.has(kind)) return;
+      shouted.current.add(kind);
+      say(kind);
+    };
+    const candles = (playLevel.blockers ?? []).filter((b) => b.kind === "candle");
+    if (candles.length) fire("candleStart");
+    if (hud.movesLeft <= 3) fire("lastMoves");
+    if (candles.length) {
+      const minWick = Math.min(...candles.map((c) => c.timer ?? 99));
+      if (minWick - (playLevel.moves - hud.movesLeft) <= 3) fire("wickLow");
+    }
+    if (hud.cascade >= 4) fire("bigCascade");
+  }, [hud, phase, playLevel, say]);
 
   const restart = (next: LevelDef = level, withPre: SpecialKind[] = [], resume: ResumeSnapshot | null = null): boolean => {
     // Продолжение уже оплачено прошлым стартом: энергия списывается только за свежую попытку.
@@ -257,6 +296,12 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
                 : armed === "shuffle"
                   ? "перетасовка"
                   : "пять ходов сверху"}
+          </div>
+        )}
+        {shoutV && phase === "play" && (
+          <div className="shout-wrap" key={shoutV.id}>
+            <Icon kind={shoutV.v.icon.replace(/^ic_/, "")} px={40} />
+            <span className="shout">{shoutV.v.text}</span>
           </div>
         )}
       </div>

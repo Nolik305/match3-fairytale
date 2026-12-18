@@ -674,8 +674,99 @@
     }
   }
 
-  /* Светлячки-пылинки: четыре на главу, позиции и фазы детерминированы. */
-  .mote {
+  /* Чудище подаётся к тропе и возвращается: только transform, без перерисовки. */
+  .dc-peek {
+    transform-origin: 50% 100%;
+    animation: peek 5.2s ease-in-out infinite;
+  }
+
+  @keyframes peek {
+    0%,
+    100% {
+      transform: translateX(0) rotate(0deg);
+    }
+    45% {
+      transform: translateX(-4px) rotate(-2deg);
+    }
+    60% {
+      transform: translateX(-4px) rotate(-2deg);
+    }
+  }
+
+  /* Пузыри реплик: треп чудищ на карте и выкрик героя в забеге. */
+  .chatter,
+  .shout {
+    max-width: 190px;
+    padding: 6px 10px;
+    border: 2px solid #e5c98f;
+    border-radius: 12px;
+    background: #fff8ea;
+    box-shadow: 0 4px 10px rgb(40 20 0 / 25%);
+    color: #4a2c12;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  /* Говорящее чудище рисуется поверх узлов: пузырь не прячется под кружком. */
+  .decor.decor-speaking {
+    z-index: 30;
+  }
+
+  /* Пузырь чудища висит над головой: только transform, вёрстку не двигает. */
+  .chatter {
+    position: absolute;
+    z-index: 30;
+    left: 50%;
+    bottom: calc(100% - 6px);
+    /* Иначе пузырь липнет к ширине спрайта чудища и рвёт реплику по слогам. */
+    width: max-content;
+    transform: translate(-50%, 0);
+    pointer-events: none;
+    animation: pop-in 0.28s ease-out;
+  }
+
+  .chatter::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    width: 10px;
+    height: 10px;
+    background: #fff8ea;
+    border-right: 2px solid #e5c98f;
+    border-bottom: 2px solid #e5c98f;
+    transform: translateX(-50%) rotate(45deg);
+  }
+
+  /* Выкрик забега: портрет и пузырь над полем, поверх канваса. */
+  .shout-wrap {
+    position: absolute;
+    z-index: 30;
+    left: 50%;
+    top: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 94%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    animation: pop-in 0.28s ease-out;
+  }
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      scale: 0.7;
+    }
+    to {
+      opacity: 1;
+      scale: 1;
+    }
+  }
+
+  /* Светлячки-пылинки: четыре на главу, позиции и фазы детерминированы. */  .mote {
     position: absolute;
     z-index: 6;
     width: 7px;
@@ -704,6 +795,9 @@
     .dc-sway,
     .dc-bob,
     .dc-glow,
+    .dc-peek,
+    .chatter,
+    .shout-wrap,
     .mote {
       animation: none;
     }

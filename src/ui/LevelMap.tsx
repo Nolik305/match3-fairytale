@@ -13,6 +13,7 @@ import { LeadersSheet } from "./LeadersSheet";
 import { TeamSheet } from "./sheets/TeamSheet";
 import { StorySheet } from "./sheets/StorySheet";
 import { pendingStory, STORY_SCENES, type StoryScene } from "../meta/story";
+import { monsterLine } from "../meta/voices";
 import { TEAM_STEPS, teamTotal } from "../meta/team";
 import { PassSheet } from "./sheets/PassSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
@@ -47,39 +48,23 @@ const MAP_TRAIL = mapTrails as Record<string, Trail>;
 
 const DESIGN_SECTION_W = 366;
 
-/** Декор главы: нарезан из raw_atlases/decor_*.mjs в public/assets/sprites. */
-const DECOR: Record<number, string[]> = {
-  1: ["dc_tree", "dc_rose", "dc_lantern", "dc_shroom", "dc_fence", "dc_fountain", "dc_willow", "dc_arch"],
-  2: ["dc2_turret", "dc2_banner", "dc2_topiary", "dc2_rail", "dc2_crate", "dc2_mirror", "dc2_throne", "dc2_swing"],
-  3: ["dc3_pine", "dc3_cabin", "dc3_stump", "dc3_fire", "dc3_fence", "dc3_rock", "dc3_logs", "dc3_bridge"],
-  4: ["dc4_crystal", "dc4_stalag", "dc4_skull", "dc4_treasure", "dc4_torch", "dc4_egg", "dc4_chest", "dc4_rubble"],
-  5: ["dc5_tower", "dc5_gargoyle", "dc5_crystal", "dc5_tree", "dc5_portal", "dc5_well", "dc5_banner", "dc5_arch"],
+/** Чудище обочины: своё на главу, смотрит на тропу (raw_atlases/monsters.png). */
+const MONSTER: Record<number, string> = {
+  1: "mo_vodyanoy",
+  2: "mo_soloy",
+  3: "mo_kikimora",
+  4: "mo_gorynych",
+  5: "mo_likho",
 };
 
-/** Как «живёт» каждая декорация: крона качается, фонтан пульсирует, фонарь дышит светом. */
-const DECOR_ANIM: Record<string, string> = {
-  dc_tree: "dc-sway",
-  dc_willow: "dc-sway",
-  dc_rose: "dc-sway",
-  dc_arch: "dc-sway",
-  dc_fountain: "dc-bob",
-  dc_lantern: "dc-glow",
-  dc_shroom: "dc-bob",
-  dc2_banner: "dc-sway",
-  dc2_topiary: "dc-sway",
-  dc2_swing: "dc-sway",
-  dc2_mirror: "dc-glow",
-  dc3_pine: "dc-sway",
-  dc3_cabin: "dc-glow",
-  dc3_fire: "dc-glow",
-  dc4_crystal: "dc-glow",
-  dc4_torch: "dc-glow",
-  dc4_treasure: "dc-glow",
-  dc4_egg: "dc-bob",
-  dc5_tree: "dc-sway",
-  dc5_banner: "dc-sway",
-  dc5_crystal: "dc-glow",
-  dc5_portal: "dc-glow",
+/** Как «живёт» каждое чудище: качается у воды, подаётся к тропе из засады. */
+const MONSTER_ANIM: Record<string, string> = {
+  mo_vodyanoy: "dc-bob",
+  mo_soloy: "dc-sway",
+  mo_kikimora: "dc-sway",
+  mo_gorynych: "dc-bob",
+  // Лихо не качается: оно подаётся к тропе и возвращается — читается как слежка.
+  mo_likho: "dc-peek",
 };
 
 const sprite = (name: string): string => `${import.meta.env.BASE_URL}assets/sprites/${name}.png`;
@@ -129,24 +114,25 @@ function nodePos(i: number, count: number, segH: number, tr: Trail | null, tileH
 }
 
 /**
- * Посадка декора: только на траве/кустах, снаружи от тропы и целиком внутри
- * секции. Нет подходящего пятна — в этом пролёте реквизита не будет: пустой
- * газон выглядит естественно, дерево посреди пруда — нет.
+ * Посадка чудища: только на твёрдой земле, снаружи от тропы и целиком внутри
+ * секции. Нет подходящего пятна — в этом пролёте чудища не будет: пустая
+ * обочина выглядит естественно, дерево посреди пруда — нет.
  */
-function decorSpot(
+function roadsideSpot(
   levelId: number,
   tr: Trail,
   tileH: number,
   sectionW: number,
   nodeTop: number,
+  opts: { min?: number; span?: number; push?: number } = {},
 ): { top: number; left: number; size: number; flip: boolean } | null {
-  const size = 58 + Math.round(rand(levelId * 5.3) * 36);
+  const size = (opts.min ?? 58) + Math.round(rand(levelId * 5.3) * (opts.span ?? 36));
   const w = size / sectionW;
   const first = rand(levelId * 7.7) > 0.5 ? 1 : -1;
   const y0 = nodeTop + TRAIL_STEP / 2;
   for (let attempt = 0; attempt < 6; attempt++) {
     const side = attempt % 2 === 0 ? first : -first;
-    const push = 0.02 + Math.floor(attempt / 2) * 0.1;
+    const push = (opts.push ?? 0.02) + Math.floor(attempt / 2) * 0.1;
     const y = y0 + (rand(levelId * 2.9 + attempt) - 0.5) * 26;
     const t = tileT(y, tileH);
     const x = cycle(tr.trail, t) + side * (cycle(tr.half, t) + w / 2 + push);
@@ -185,7 +171,6 @@ function ChapterSegment({
   const css = (n: number): string => `#${n.toString(16).padStart(6, "0")}`;
   const art = MAP_ART[chapter];
   const tr = art ? MAP_TRAIL[art] ?? null : null;
-  const pool = DECOR[chapter] ?? DECOR[1];
   // Ширина секции нужна, чтобы переводить пиксели тропы в проценты: тайл
   // рисуется на всю ширину, поэтому его высота = ширина × пропорция PNG.
   const [sectionW, setSectionW] = useState(DESIGN_SECTION_W);
@@ -198,6 +183,44 @@ function ChapterSegment({
   }, [chapter]);
   const tileH = tr ? (sectionW * tr.outH) / tr.outW : 0;
   const pos = (i: number): { left: number; top: number } => nodePos(i, levels.length, height, tr, tileH);
+
+  /** Чудища обочины: места считаются один раз, пузырь трепа висит на слот. */
+  const monsterSpots =
+    tr && MONSTER[chapter]
+      ? [0, 1].map((k) => {
+          const seed = chapter * 131 + k * 17;
+          const idx = 1 + Math.floor(rand(seed) * Math.max(1, levels.length - 3));
+          return roadsideSpot(seed, tr, tileH, sectionW, pos(idx).top, { min: 78, span: 28, push: 0.004 });
+        })
+      : [];
+  const [chatter, setChatter] = useState<{ k: number; text: string; id: number } | null>(null);
+  const chatterTurns = useRef([0, 0]);
+  const chatterLast = useRef([0, 0]);
+  const spotRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  // Чудище говорит, только когда игрок на него посмотрел: один показ на чудище
+  // раз в пятнадцать секунд, реплики по кругу.
+  useEffect(() => {
+    const els = spotRefs.current.filter((x): x is HTMLSpanElement => !!x);
+    if (!els.length) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          const k = Number((en.target as HTMLElement).dataset.ch);
+          const now = Date.now();
+          if (now - chatterLast.current[k] < 15000) continue;
+          const text = monsterLine(MONSTER[chapter], chatterTurns.current[k]++);
+          if (!text) continue;
+          chatterLast.current[k] = now;
+          setChatter({ k, text, id: now });
+          window.setTimeout(() => setChatter((c) => (c && c.id === now ? null : c)), 4500);
+        }
+      },
+      { threshold: 0.35 },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [chapter]);
 
   return (
     <section
@@ -229,27 +252,39 @@ function ChapterSegment({
               }}
             />
           ))}
-          {tr &&
-            levels.slice(1).map((level, i) => {
-              const spot = decorSpot(level.id, tr, tileH, sectionW, pos(i).top);
-              if (!spot) return null;
-              const kind = pool[Math.floor(rand(level.id * 9.1) * pool.length) % pool.length];
-              return (
-                <span
-                  key={`d${level.id}`}
-                  className="decor"
-                  style={{
-                    top: `calc(${spot.top}px + ${topInset})`,
-                    left: `${spot.left}%`,
-                    width: spot.size,
-                    marginLeft: -spot.size / 2,
-                    transform: spot.flip ? "scaleX(-1)" : undefined,
-                  }}
-                >
-                  <img src={sprite(kind)} alt="" className={DECOR_ANIM[kind]} draggable={false} />
-                </span>
-              );
-            })}
+          {/* Чудища стоят вплотную к обочине: игрок должен заметить, что за
+              тропой кто-то есть, ещё не дойдя до узла. */}
+          {monsterSpots.map((spot, k) => {
+            if (!spot) return null;
+            const kind = MONSTER[chapter];
+            return (
+              <span
+                key={`m${chapter}-${k}`}
+                ref={(el) => {
+                  spotRefs.current[k] = el;
+                }}
+                data-ch={k}
+                className={chatter?.k === k ? "decor decor-speaking" : "decor"}
+                style={{
+                  top: `calc(${spot.top}px + ${topInset})`,
+                  left: `${spot.left}%`,
+                  width: spot.size,
+                  marginLeft: -spot.size / 2,
+                  transform: spot.flip ? "scaleX(-1)" : undefined,
+                }}
+              >
+                <img src={sprite(kind)} alt="" className={MONSTER_ANIM[kind]} draggable={false} />
+                {chatter?.k === k && (
+                  <span
+                    className="chatter"
+                    style={{ transform: `translate(-50%, 0)${spot.flip ? " scaleX(-1)" : ""}` }}
+                  >
+                    {chatter.text}
+                  </span>
+                )}
+              </span>
+            );
+          })}
         </>
       )}
       <svg className="absolute inset-x-0 w-full" style={{ top: topInset, height }} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden>
