@@ -104,6 +104,8 @@ export interface RunState {
   /** Чем кончился забег: нужна сцена (баннер) и лист итога («Свеча догорела»). */
   lostBy?: LoseReason;
   stars: number;
+  /** Финальный залп уже сыгран: второй раз остаток бюджета не тратится. */
+  finaleDone?: boolean;
   rng: Rng;
 }
 

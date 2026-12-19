@@ -139,6 +139,14 @@ export const STAR_THREE_MULT = 0.64;
 export const TIME_STAR_TWO_MULT = 0.75;
 export const TIME_STAR_THREE_MULT = 0.5;
 
+/**
+ * Финальный залп: побеждённый уровень с остатком бюджета расстреливает его
+ * спецфишками. На уровнях «на время» одна фишка приходит за каждые
+ * FINALE_SEC_PER_SPECIAL остаточных секунд; потолок — FINALE_MAX_SPECIALS.
+ */
+export const FINALE_SEC_PER_SPECIAL = 5;
+export const FINALE_MAX_SPECIALS = 15;
+
 export const COMBO_TITLES = [
   "",
   "Хорошо!",

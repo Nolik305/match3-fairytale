@@ -14,7 +14,7 @@ import {
   makeItemCell,
   type MatchGroup,
 } from "./board";
-import { BLOCKERS_NEED_BLAST, DEFAULT_CANDLE_BURN, ITEMS, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, TIME_STAR_THREE_MULT, TIME_STAR_TWO_MULT, cascadeMultiplier } from "./constants";
+import { BLOCKERS_NEED_BLAST, DEFAULT_CANDLE_BURN, FINALE_MAX_SPECIALS, FINALE_SEC_PER_SPECIAL, ITEMS, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, TIME_STAR_THREE_MULT, TIME_STAR_TWO_MULT, cascadeMultiplier } from "./constants";
 import { mulberry32, shuffled } from "./rng";
 import { blastOf, comboOf, prismTarget, shapeForGroup, specialAnchor, type ComboResult } from "./specials";
 import type {
@@ -959,6 +959,44 @@ export function addTime(state: RunState, ms: number): void {
     state.lostBy = undefined;
     state.stars = 0;
   }
+}
+
+const FINALE_POOL: SpecialKind[] = ["rocketH", "rocketV", "bomb"];
+
+/**
+ * Финальный залп: победный остаток бюджета превращается в случайные спецфишки,
+ * которые взрываются цепью без единого матча — очки за них доначисляются уже
+ * после победы. Ходы тратятся один к одному; на уровнях «на время» одна фишка
+ * приходится на каждые FINALE_SEC_PER_SPECIAL остаточных секунд.
+ */
+export function finaleBlast(state: RunState): number {
+  if (state.status !== "won" || state.finaleDone) return 0;
+  state.finaleDone = true;
+  const budget = state.level.timeSec !== undefined
+    ? Math.floor((state.timeLeftMs ?? 0) / 1000 / FINALE_SEC_PER_SPECIAL)
+    : Math.floor(state.movesLeft);
+  if (budget <= 0) return 0;
+  const board = state.board;
+  const candidates: number[] = [];
+  for (let i = 0; i < board.cells.length; i++) {
+    const cell = board.cells[i];
+    if (cell && cell.kind && !cell.special && !cell.item && !cell.blocker && !cell.immutable && isSwappable(cell)) candidates.push(i);
+  }
+  if (!candidates.length) return 0;
+  const n = Math.min(budget, FINALE_MAX_SPECIALS, candidates.length);
+  const queue: { pos: Pos; cell: Cell }[] = [];
+  const seen = new Set<number>();
+  for (const k of shuffled(state.rng, candidates).slice(0, n)) {
+    const cell = board.cells[k]!;
+    const pos = posOf(board, k);
+    const special = FINALE_POOL[Math.floor(state.rng() * FINALE_POOL.length)];
+    cell.special = special;
+    state.events.push({ t: "specialCreated", pos, id: cell.id, kind: cell.kind!, special, source: [pos] });
+    queue.push({ pos, cell });
+  }
+  drainDetonations(state, queue, seen);
+  applyGravity(state);
+  return n;
 }
 
 /**

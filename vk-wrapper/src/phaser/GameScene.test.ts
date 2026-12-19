@@ -50,6 +50,7 @@ interface SceneProbe {
   fireFx(event: GameEvent): void;
   beat(ms: number): Promise<void>;
   delay(ms: number): Promise<void>;
+  runFinale(): Promise<void> | null;
 }
 
 function makeScene(seed: number): SceneProbe {
@@ -190,6 +191,22 @@ describe("первый уровень: обучение", () => {
     expect(scene.inputs).toEqual([{ t: "swap", a, b }]);
     expect(scene.busy).toBe(false);
     assertAligned(scene);
+  });
+
+  it("победа с остатком доигрывает финальный залп и только потом отпускает поле", async () => {
+    const scene = makeScene(42);
+    scene.run.status = "won";
+    scene.run.movesLeft = 6;
+    vi.spyOn(scene, "delay").mockResolvedValue(undefined);
+    const replay = vi.spyOn(scene, "replay").mockImplementation(async () => { scene.syncBoard(false); });
+    const finale = scene.runFinale();
+    expect(finale).not.toBeNull();
+    await finale;
+    expect(replay).toHaveBeenCalledTimes(1);
+    expect(scene.run.score).toBeGreaterThan(0);
+    expect(scene.run.finaleDone).toBe(true);
+    // Повторный залп тот же остаток не тратит.
+    expect(scene.runFinale()).toBeNull();
   });
 
   it("не завершает обучение и не тратит ход, если матч не получился", async () => {

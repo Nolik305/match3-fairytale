@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRun, deliveryLanes, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle, continueRun, tickTime, addTime, starThresholds } from "./engine";
+import { createRun, deliveryLanes, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle, continueRun, tickTime, addTime, starThresholds, finaleBlast } from "./engine";
 import { createBoard, findMatches, hasPossibleMove, isDeliveryItem, isSolid, isSwappable, at } from "./board";
 import { BLOCKERS_NO_TILE, DEFAULT_CANDLE_BURN, ITEMS } from "./constants";
 import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
@@ -857,6 +857,56 @@ describe("уровни на время", () => {
       expect(path.map((l) => l.id)).toContain(level.id);
       expect(level.timeSec).toBeGreaterThan(30);
     }
+  });
+});
+
+describe("финальный залп", () => {
+  /** Победный забег: первый своп берёт цель в 100 очков, победа остаётся открытой. */
+  function wonRun(extra: Partial<LevelDef>, seed = 7): RunState {
+    const level = levelOf(7, 7, { id: 991, kinds: ["apple", "crown", "mirror", "key"], objectives: [{ type: "score", target: 100 }], ...extra });
+    const run = createRun(level, { seed });
+    swap(run, ...hint(run)!);
+    expect(run.status).toBe("won");
+    return run;
+  }
+
+  it("остаток ходов расстреливается спецфишками без единого матча", () => {
+    const run = wonRun({ moves: 10 });
+    expect(run.movesLeft).toBe(9);
+    const before = run.score;
+    run.events.length = 0;
+    const fired = finaleBlast(run);
+    expect(fired).toBe(9);
+    expect(run.status).toBe("won");
+    expect(run.score).toBeGreaterThan(before);
+    // Залп — цепной взрыв, а не виток каскада: совпадений он не разрешает.
+    expect(run.events.some((e) => e.t === "specialFire")).toBe(true);
+    expect(run.events.some((e) => e.t === "combo")).toBe(false);
+    // Все поставленные фишки рванули: на поле спецфишек не осталось.
+    expect(run.board.cells.some((c) => c?.special)).toBe(false);
+    expect(run.finaleDone).toBe(true);
+    // Второй залп тот же остаток не тратит.
+    expect(finaleBlast(run)).toBe(0);
+  });
+
+  it("потолок залпа — пятнадцать фишек, как бы много ходов осталось", () => {
+    const run = wonRun({ moves: 40 });
+    run.movesLeft = 40;
+    expect(finaleBlast(run)).toBe(15);
+  });
+
+  it("на уровнях «на время» одна фишка за каждые пять остаточных секунд", () => {
+    const run = wonRun({ moves: 1, timeSec: 60 });
+    run.timeLeftMs = 23_000;
+    expect(finaleBlast(run)).toBe(4);
+  });
+
+  it("нулевой остаток залпа не даёт", () => {
+    const spent = wonRun({ moves: 1 });
+    expect(finaleBlast(spent)).toBe(0);
+    const late = wonRun({ moves: 1, timeSec: 60 });
+    late.timeLeftMs = 3_000;
+    expect(finaleBlast(late)).toBe(0);
   });
 });
 

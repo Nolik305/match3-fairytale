@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { sfx } from "../audio/sfx";
 import { isDeliveryItem, isSolid, isSwappable } from "../game/board";
-import { createRun, continueRun, giveMoves, hint, objectiveProgress, swap, tickTime, addTime, useBooster } from "../game/engine";
+import { createRun, continueRun, finaleBlast, giveMoves, hint, objectiveProgress, swap, tickTime, addTime, useBooster } from "../game/engine";
 import { BLOCKER_TEXTURES, COMBO_TITLES, ITEMS, SPECIAL_TEXTURES, TILES } from "../game/constants";
 import type { BoosterKind, Cell, GameEvent, ItemKind, LevelDef, LoseReason, Pos, RunState, SpecialKind, TileKind } from "../game/types";
 import type { ResumeSnapshot, RunInput } from "../game/resume";
@@ -940,6 +940,8 @@ export class GameScene extends Phaser.Scene {
       this.pop(pos, 0xff5fa2);
       return;
     }
+    const finale = this.runFinale();
+    if (finale) await finale;
     this.busy = false;
     this.afterMove();
   }
@@ -961,6 +963,8 @@ export class GameScene extends Phaser.Scene {
       }
       banner(this, "Отлично!", 0x46d6a8);
     }
+    const finale = this.runFinale();
+    if (finale) await finale;
     this.busy = false;
     this.afterMove();
   }
@@ -970,6 +974,25 @@ export class GameScene extends Phaser.Scene {
     this.emitHud();
     this.armIdle();
     if (this.run.status !== "playing" && !this.ended) this.finishRun();
+  }
+
+  /**
+   * Финальный залп победы: остаток ходов (или каждые пять остаточных секунд на
+   * уровнях «на время») превращается в случайные спецфишки и цепной взрыв.
+   * Сыграется до листа итога, пока поле ещё занято, — очки доначисляются до onFinish.
+   * Без залпа promise не создаётся: свайп-тесты дожимают цепочку одного микротика.
+   */
+  private runFinale(): Promise<void> | null {
+    const fired = finaleBlast(this.run);
+    if (!fired) return null;
+    return this.finaleFx(fired);
+  }
+
+  private async finaleFx(fired: number): Promise<void> {
+    banner(this, `Финальный залп ×${fired}!`, 0xffc837);
+    await this.delay(240);
+    await this.replay(this.run.events);
+    this.run.events.length = 0;
   }
 
   /** Финал забега: короткая пауза на отскок поля и только потом лист итога. */
