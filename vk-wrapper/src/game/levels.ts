@@ -27,6 +27,8 @@ const CASTLE: TileKind[] = ["apple", "crown", "mirror", "key", "potion", "wand",
 
 interface Shape {
   moves: number;
+  /** Уровень «на время»: бесконечные ходы и отведённые секунды (см. TIMED). */
+  timeSec?: number;
   kinds: TileKind[];
   objectives: LevelDef["objectives"];
   blockers?: LevelDef["blockers"];
@@ -609,6 +611,62 @@ const HAND: LevelDef[] = [
   }),
 ];
 
+/**
+ * Уровни «на время»: ходы не ограничены, но нужно набрать цель-очки за отведённые
+ * секунды. Id 151–160 — по два на главу; в тропу главы они встают после плетения
+ * (см. BY_CHAPTER), поэтому конвейер уроков и генерируемых уровней не сдвигается.
+ * Цели очков калиброваны ботом: он набирает ~2500 очк./ход в саду (5 видов) и
+ * ~600 в чаще/замке (7 видов); человеческий темп — примерно половина ботовой
+ * ставки при 0,4–0,5 хода в секунду с учётом анимаций.
+ */
+const TIMED: LevelDef[] = [
+  make(151, 1, "Пчелиный час", {
+    moves: 1, timeSec: 60, kinds: GARDEN,
+    objectives: [{ type: "score", target: 30000 }],
+    hint: "Ходы не ограничены: набери 30 000 очков за 60 секунд.",
+  }),
+  make(152, 1, "Медовый закат", {
+    moves: 1, timeSec: 75, kinds: GARDEN,
+    objectives: [{ type: "score", target: 38000 }],
+  }),
+  make(153, 2, "Королевский час", {
+    moves: 1, timeSec: 60, kinds: TOWER,
+    objectives: [{ type: "score", target: 13000 }],
+    hint: "Ходы не ограничены: набери 13 000 очков за 60 секунд.",
+  }),
+  make(154, 2, "Золотой полдень", {
+    moves: 1, timeSec: 75, kinds: TOWER,
+    objectives: [{ type: "score", target: 16000 }],
+  }),
+  make(155, 3, "Лесная пора", {
+    moves: 1, timeSec: 65, kinds: FOREST,
+    objectives: [{ type: "score", target: 8000 }],
+    hint: "Ходы не ограничены: набери 8 000 очков за 65 секунд.",
+  }),
+  make(156, 3, "Сумерки в чаще", {
+    moves: 1, timeSec: 85, kinds: FOREST,
+    objectives: [{ type: "score", target: 10500 }],
+  }),
+  make(157, 4, "Драконий час", {
+    moves: 1, timeSec: 65, kinds: CAVE,
+    objectives: [{ type: "score", target: 13000 }],
+    hint: "Ходы не ограничены: набери 13 000 очков за 65 секунд.",
+  }),
+  make(158, 4, "Пепельный час", {
+    moves: 1, timeSec: 80, kinds: CAVE,
+    objectives: [{ type: "score", target: 16000 }],
+  }),
+  make(159, 5, "Час теней", {
+    moves: 1, timeSec: 70, kinds: CASTLE,
+    objectives: [{ type: "score", target: 8500 }],
+    hint: "Ходы не ограничены: набери 8 500 очков за 70 секунд.",
+  }),
+  make(160, 5, "Последний рассвет", {
+    moves: 1, timeSec: 85, kinds: CASTLE,
+    objectives: [{ type: "score", target: 10500 }],
+  }),
+];
+
 /** Механики уровня — виды блокеров и предметов: по ним тропа знает, что уже объяснено. */
 export function mechanicsOf(level: LevelDef): string[] {
   return [...new Set([...(level.blockers ?? []).map((g) => g.kind), ...(level.items ?? []).map((g) => g.kind)])];
@@ -654,10 +712,17 @@ function weave(hand: LevelDef[], generated: LevelDef[], known: Set<string>): Lev
 const BY_CHAPTER = (() => {
   const known = new Set<string>();
   return new Map(
-    CHAPTERS.map((c): [number, LevelDef[]] => [
-      c.id,
-      weave(HAND.filter((l) => l.chapter === c.id), GENERATED_LEVELS.filter((l) => l.chapter === c.id), known),
-    ]),
+    CHAPTERS.map((c): [number, LevelDef[]] => {
+      const trail = weave(HAND.filter((l) => l.chapter === c.id), GENERATED_LEVELS.filter((l) => l.chapter === c.id), known);
+      const timed = TIMED.filter((l) => l.chapter === c.id);
+      // Оба уровня встают в середину главы (после 11-го и 23-го); вставляем с
+      // хвоста, чтобы первый splice не сдвинул индекс второго.
+      if (timed.length === 2 && trail.length >= 24) {
+        trail.splice(22, 0, timed[1]);
+        trail.splice(10, 0, timed[0]);
+      }
+      return [c.id, trail];
+    }),
   );
 })();
 

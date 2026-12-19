@@ -15,20 +15,24 @@ const IN_RUN: { kind: RunBooster; label: string }[] = [
 /**
  * Пояс бустеров в бою: свой бустер — тап, чужой — покупка за монеты в тот же тап.
  * Сцена сама решает, нужен ли ей прицел (молоток) или эффект мгновенный.
+ * На уровнях «на время» бустер «+ходы» скрыт: ходы там бесконечны.
  */
 export function BoosterBar({
   armed,
   onArm,
   onBuy,
+  timed = false,
 }: {
   armed: RunBooster | null;
   onArm: (kind: RunBooster) => void;
   onBuy: (kind: RunBooster) => void;
+  timed?: boolean;
 }) {
   const { state } = useMeta();
+  const bar = timed ? IN_RUN.filter(({ kind }) => kind !== "moves") : IN_RUN;
   return (
     <div className="flex shrink-0 items-center justify-center gap-2 px-3 pb-safe">
-      {IN_RUN.map(({ kind, label }) => {
+      {bar.map(({ kind, label }) => {
         const owned = state.boosts[kind] ?? 0;
         const price = BOOSTER_PRICE[kind].coins ?? 0;
         const affordable = state.coins >= price;

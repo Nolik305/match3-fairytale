@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRun, deliveryLanes, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle, continueRun } from "./engine";
+import { createRun, deliveryLanes, swap, useBooster, objectivesDone, objectiveProgress, hint, reshuffle, continueRun, tickTime, addTime, starThresholds } from "./engine";
 import { createBoard, findMatches, hasPossibleMove, isDeliveryItem, isSolid, isSwappable, at } from "./board";
 import { BLOCKERS_NO_TILE, DEFAULT_CANDLE_BURN, ITEMS } from "./constants";
 import { shapeForGroup, comboOf, blastOf, specialAnchor } from "./specials";
@@ -780,9 +780,89 @@ describe("цели и исход", () => {
   });
 });
 
+describe("уровни на время", () => {
+  it("ходы бесконечны, тик тратит секунды и кончает забег", () => {
+    const level = levelOf(7, 7, {
+      id: 151,
+      moves: 1,
+      timeSec: 60,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "score", target: 999_999 }],
+    });
+    const run = createRun(level, { seed: 151 });
+    expect(run.movesLeft).toBe(Number.POSITIVE_INFINITY);
+    expect(run.timeLeftMs).toBe(60_000);
+    tickTime(run, 30_000);
+    expect(run.status).toBe("playing");
+    expect(run.timeLeftMs).toBe(30_000);
+    tickTime(run, 30_000);
+    expect(run.status).toBe("lost");
+    expect(run.lostBy).toBe("time");
+    expect(run.stars).toBe(0);
+    // Просроченные тики не двигают уже проигранный забег.
+    tickTime(run, 5_000);
+    expect(run.timeLeftMs).toBe(0);
+    expect(run.status).toBe("lost");
+  });
+
+  it("докупленное время поднимает проигранный забег", () => {
+    const level = levelOf(7, 7, {
+      id: 152,
+      moves: 1,
+      timeSec: 10,
+      kinds: ["apple", "crown", "mirror"],
+      objectives: [{ type: "score", target: 999_999 }],
+    });
+    const run = createRun(level, { seed: 152 });
+    tickTime(run, 10_000);
+    expect(run.status).toBe("lost");
+    addTime(run, 30_000);
+    expect(run.status).toBe("playing");
+    expect(run.lostBy).toBeUndefined();
+    expect(run.timeLeftMs).toBe(30_000);
+    // Ходы на таких уровнях не докупаются: giveMoves к бесконечности безразличен.
+    addTime(run, 0);
+    expect(run.timeLeftMs).toBe(30_000);
+  });
+
+  it("звёзды: потраченные секунды против порогов 75 % и 50 %", () => {
+    const level = levelOf(7, 7, {
+      id: 153,
+      moves: 1,
+      timeSec: 60,
+      kinds: ["apple", "crown", "mirror", "key"],
+      objectives: [{ type: "score", target: 100 }],
+    });
+    expect(starThresholds(level)).toEqual([0, 45, 30]);
+    // Победа приходит первым свопом (цель — 100 очков, матч даёт не меньше 180);
+    // остаток времени подставляем до хода: finalizeStars считает потраченные секунды.
+    const winWith = (timeLeftMs: number, stars: number): void => {
+      const run = createRun(level, { seed: 153 });
+      run.timeLeftMs = timeLeftMs;
+      swap(run, ...hint(run)!);
+      expect(run.status, `остаток ${timeLeftMs} мс`).toBe("won");
+      expect(run.stars).toBe(stars);
+    };
+    winWith(35_000, 3); // потрачено 25 с ≤ 30
+    winWith(20_000, 2); // потрачено 40 с ≤ 45
+    winWith(5_000, 1); // потрачено 55 с > 45
+  });
+
+  it("все десять уровней «на время» стоят в тропах своих глав", () => {
+    const timed = LEVELS.filter((l) => l.timeSec !== undefined);
+    expect(timed).toHaveLength(10);
+    for (const level of timed) {
+      expect(level.objectives.every((o) => o.type === "score"), `уровень ${level.id}: не только очки`).toBe(true);
+      const path = levelsOfChapter(level.chapter);
+      expect(path.map((l) => l.id)).toContain(level.id);
+      expect(level.timeSec).toBeGreaterThan(30);
+    }
+  });
+});
+
 describe("кампейн", () => {
-  it("150 уровней собираются без готовых линий и с ходом", () => {
-    expect(LEVELS).toHaveLength(150);
+  it("160 уровней собираются без готовых линий и с ходом", () => {
+    expect(LEVELS).toHaveLength(160);
     expect(new Set(LEVELS.map((l) => l.id)).size).toBe(LEVELS.length);
     for (const level of LEVELS) {
       const run = createRun(level, { seed: level.id * 7919 });
@@ -886,7 +966,8 @@ describe("кампейн", () => {
   it("размер поля, число цветов и ходы согласованы", () => {
     for (const level of LEVELS) {
       expect(level.kinds.length).toBeGreaterThanOrEqual(4);
-      expect(level.moves).toBeGreaterThan(10);
+      // Уровни «на время» живут не ходами, а секундами: бюджет ходов им не нужен.
+      if (level.timeSec === undefined) expect(level.moves).toBeGreaterThan(10);
       expect(level.rows).toBe(BOARD_ROWS);
       expect(level.cols).toBe(BOARD_COLS);
       expect(level.objectives.length).toBeGreaterThan(0);
@@ -897,6 +978,9 @@ describe("кампейн", () => {
 
   it("бот доигрывает каждый уровень до конца", () => {
     for (const level of LEVELS) {
+      // Уровень «на время» ботом не доигрывается: его бюджет — реальное время,
+      // а прогон здесь мгновенный, часы в движке не тикают сами.
+      if (level.timeSec !== undefined) continue;
       const run = createRun(level, { seed: level.id * 15485863 });
       let guard = level.moves + 10;
       while (run.status === "playing" && guard-- > 0) {
@@ -967,7 +1051,8 @@ describe("кампейн", () => {
     expect(nextLevelId(75)).toBeNull();
     for (const c of CHAPTERS) {
       const path = levelsOfChapter(c.id);
-      expect(path, `глава ${c.id}`).toHaveLength(30);
+      // 30 уровней плетения плюс два «на время» (id 151–160), вставленные в середину главы.
+      expect(path, `глава ${c.id}`).toHaveLength(32);
       expect(path.every((l) => l.chapter === c.id)).toBe(true);
       // Рукописные — в прежнем порядке: фронт старого сейва оставляет позади ровно пройденные уроки.
       const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
@@ -986,15 +1071,18 @@ describe("кампейн", () => {
     const taught = new Set<string>();
     let wall = 0;
     PROGRESSION.forEach((level, i) => {
-      if (level.id < 76) {
+      if (level.id < 76 || level.timeSec !== undefined) {
+        // Уровень «на время» — рукописный, стену конвейера он прерывает, как урок.
         wall = 0;
-        const fresh = mechanicsOf(level).filter((m) => !taught.has(m));
-        fresh.forEach((m) => taught.add(m));
-        for (const m of fresh) {
-          const drills = levelsOfChapter(level.chapter).filter((l) => l.id >= 76 && mechanicsOf(l).includes(m));
-          if (!drills.length) continue;
-          const next = PROGRESSION.slice(i + 1, i + 4).filter((l) => l.id >= 76 && mechanicsOf(l).includes(m));
-          expect(next.length, `урок ${level.id} (${m}): в трёх следующих нет тренировки`).toBeGreaterThan(0);
+        if (level.id < 76) {
+          const fresh = mechanicsOf(level).filter((m) => !taught.has(m));
+          fresh.forEach((m) => taught.add(m));
+          for (const m of fresh) {
+            const drills = levelsOfChapter(level.chapter).filter((l) => l.id >= 76 && mechanicsOf(l).includes(m));
+            if (!drills.length) continue;
+            const next = PROGRESSION.slice(i + 1, i + 4).filter((l) => l.id >= 76 && mechanicsOf(l).includes(m));
+            expect(next.length, `урок ${level.id} (${m}): в трёх следующих нет тренировки`).toBeGreaterThan(0);
+          }
         }
         return;
       }

@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { sfx } from "../audio/sfx";
 import { isDeliveryItem, isSolid, isSwappable } from "../game/board";
-import { createRun, continueRun, giveMoves, hint, objectiveProgress, swap, useBooster } from "../game/engine";
+import { createRun, continueRun, giveMoves, hint, objectiveProgress, swap, tickTime, addTime, useBooster } from "../game/engine";
 import { BLOCKER_TEXTURES, COMBO_TITLES, ITEMS, SPECIAL_TEXTURES, TILES } from "../game/constants";
 import type { BoosterKind, Cell, GameEvent, ItemKind, LevelDef, LoseReason, Pos, RunState, SpecialKind, TileKind } from "../game/types";
 import type { ResumeSnapshot, RunInput } from "../game/resume";
@@ -14,6 +14,8 @@ import { emptyRunStats, type RunStats } from "../meta/quests";
 
 export interface Hud {
   movesLeft: number;
+  /** Остаток времени на уровнях «на время»; React рисует таймер вместо ходов. */
+  timeLeftMs?: number;
   score: number;
   objectives: ReturnType<typeof objectiveProgress>;
   status: RunState["status"];
@@ -49,6 +51,9 @@ export interface GameData {
 
 /** Зазор между сеткой и краем доски. */
 const PAD = 10;
+
+/** Шаг тика часов уровня «на время»: 4 раза в секунду, HUD обновляется раз в секунду. */
+const CLOCK_TICK_MS = 250;
 
 /** Внутренний край золотой рамки: до него летящая фишка невидима. */
 const FRAME_IN = 4;
@@ -140,6 +145,9 @@ export class GameScene extends Phaser.Scene {
   private pendingSecond: Pos | null = null;
   private busy = false;
   private ended = false;
+  /** Часы уровня «на время»: накопитель тика и момент последнего показа HUD. */
+  private clockAcc = 0;
+  private clockEmitAt = 0;
   /** Ускорение текущего витка каскада: влёта из коридора считает длительность по нему же. */
   private tempo = 1;
   /**
@@ -201,6 +209,29 @@ export class GameScene extends Phaser.Scene {
     if (this.cb.ftue) this.ftuePair = hint(this.run);
     this.armIdle();
     this.emitHud();
+    if (level.timeSec !== undefined) {
+      this.time.addEvent({ delay: CLOCK_TICK_MS, loop: true, callback: this.tickClock, callbackScope: this });
+    }
+  }
+
+  /**
+   * Тик часов уровня «на время». Пока играет анимация (busy), время стоит:
+   * каскад не должен «съедать» секунды забега. Когда время вышло — финал,
+   * тот же путь, что и у поражения от ходов.
+   */
+  private tickClock(): void {
+    if (this.ended || this.busy || this.run.status !== "playing") return;
+    tickTime(this.run, CLOCK_TICK_MS);
+    this.clockAcc += CLOCK_TICK_MS;
+    if (this.run.status !== "playing") {
+      this.emitHud();
+      this.finishRun();
+      return;
+    }
+    if (this.clockAcc - this.clockEmitAt >= 1000) {
+      this.clockEmitAt = this.clockAcc;
+      this.emitHud();
+    }
   }
 
   /**
@@ -240,6 +271,8 @@ export class GameScene extends Phaser.Scene {
     this.ftuePair = null;
     this.busy = false;
     this.ended = false;
+    this.clockAcc = 0;
+    this.clockEmitAt = 0;
     this.selection = null;
     this.dragFrom = null;
     this.dragStart = null;
@@ -936,25 +969,29 @@ export class GameScene extends Phaser.Scene {
     this.syncBoard();
     this.emitHud();
     this.armIdle();
-    if (this.run.status !== "playing" && !this.ended) {
-      this.ended = true;
-      this.time.delayedCall(420, () =>
-        this.cb.onFinish?.({
-          won: this.run.status === "won",
-          stars: this.run.stars,
-          score: this.run.score,
-          cascade: this.run.cascade,
-          movesLeft: this.run.movesLeft,
-          reason: this.run.lostBy,
-          stats: this.qstats,
-        }),
-      );
-    }
+    if (this.run.status !== "playing" && !this.ended) this.finishRun();
+  }
+
+  /** Финал забега: короткая пауза на отскок поля и только потом лист итога. */
+  private finishRun(): void {
+    this.ended = true;
+    this.time.delayedCall(420, () =>
+      this.cb.onFinish?.({
+        won: this.run.status === "won",
+        stars: this.run.stars,
+        score: this.run.score,
+        cascade: this.run.cascade,
+        movesLeft: this.run.movesLeft,
+        reason: this.run.lostBy,
+        stats: this.qstats,
+      }),
+    );
   }
 
   private emitHud(): void {
     this.cb.onHud?.({
       movesLeft: this.run.movesLeft,
+      timeLeftMs: this.run.timeLeftMs,
       score: this.run.score,
       objectives: objectiveProgress(this.run),
       status: this.run.status,
@@ -1853,6 +1890,24 @@ export class GameScene extends Phaser.Scene {
     this.syncBoard(false);
     this.emitHud();
     banner(this, `+${n} ходов`, 0x46d6a8);
+  }
+
+  /** React говорит, что игрок докупил время на уровне «на время»: забег продолжается. */
+  addTime(ms: number): void {
+    const wasLost = this.run.status === "lost";
+    addTime(this.run, ms);
+    if (wasLost) {
+      this.ended = false;
+      this.armIdle();
+      // Статистику проигранной части React уже получил в onFinish: без обнуления
+      // собранные фишки и каскады ушли бы в задания второй раз.
+      this.qstats = emptyRunStats();
+    }
+    this.clockAcc = 0;
+    this.clockEmitAt = 0;
+    this.syncBoard(false);
+    this.emitHud();
+    banner(this, `+${Math.round(ms / 1000)} секунд`, 0x46d6a8);
   }
 
   /** Молчаливый прогон сохранённых вводов: поле встаёт на момент выхода без единой анимации. */

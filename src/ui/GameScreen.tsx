@@ -17,8 +17,11 @@ import { LoseSheet, WinSheet } from "./ResultSheet";
 import { StartSheet } from "./StartSheet";
 import { ObjectiveIcon, Icon } from "./Sprite";
 import { Sheet } from "./Sheet";
+import { formatClock } from "./clock";
 
 const CONTINUE_COST = 220;
+/** Сколько секунд даёт продолжение забега за монеты и защита автора — и на уровнях «на время». */
+const CONTINUE_TIME_MS = 30_000;
 
 function ftueDone(): boolean {
   try {
@@ -73,11 +76,20 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
 
   const seed = useMemo(() => (Date.now() ^ (level.id * 7919)) >>> 0, [level.id, runKey]);
 
+  /** Уровень «на время»: HUD показывает таймер, бустер «+ходы» скрыт, забег не сохраняется. */
+  const timed = level.timeSec !== undefined;
+
   // Движок берёт число ходов из определения уровня — защита докупает их именно здесь,
   // а не в UI-обвязке, чтобы HUD, звёздные пороги и реплей видели одно и то же поле.
+  // На уровнях «на время» защита докупает секунды: ходы там бесконечны.
   const playLevel = useMemo(
-    () => (rescueOn ? { ...level, moves: level.moves + RESCUE_MOVES } : level),
-    [level, rescueOn],
+    () =>
+      rescueOn
+        ? timed
+          ? { ...level, timeSec: level.timeSec! + CONTINUE_TIME_MS / 1000 }
+          : { ...level, moves: level.moves + RESCUE_MOVES }
+        : level,
+    [level, rescueOn, timed],
   );
 
   /* Цели с нулевым прогрессом нужны, чтобы строка HUD не подпрыгнула на пару
@@ -181,8 +193,9 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   const leave = (): void => {
     const snap = phase === "play" ? board.current?.snapshot() : null;
     // Без флага защиты возобновлённый забег потерял бы докупленные ходы: движок
-    // строит поле по определению уровня.
-    if (snap) saveRun(level.id, { ...snap, rescue: rescueOn || undefined });
+    // строит поле по определению уровня. Уровни «на время» не сохраняются вовсе:
+    // реплей вводов вернул бы поле, но не время — забег пришлось бы начинать заново.
+    if (snap && !timed) saveRun(level.id, { ...snap, rescue: rescueOn || undefined });
     onExit();
   };
 
@@ -233,12 +246,28 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
       </header>
 
       <div className="game-hud">
-        <div className="hud-plate game-moves" aria-label={`Осталось ходов: ${hud?.movesLeft ?? playLevel.moves}`}>
-          <span className="text-[11px] font-black uppercase opacity-70">Ходы</span>
-          <span className={`game-moves-count ${hud && hud.movesLeft <= 5 ? "text-candy-2" : "text-gold-2"}`}>
-            {hud?.movesLeft ?? playLevel.moves}
-          </span>
-        </div>
+        {timed ? (
+          <div
+            className="hud-plate game-moves"
+            aria-label={`Осталось времени: ${formatClock(hud?.timeLeftMs ?? level.timeSec! * 1000)}`}
+          >
+            <span className="text-[11px] font-black uppercase opacity-70">Время</span>
+            <span
+              className={`game-moves-count ${
+                (hud?.timeLeftMs ?? Infinity) <= 10_000 ? "text-candy-2" : "text-gold-2"
+              }`}
+            >
+              {formatClock(hud?.timeLeftMs ?? level.timeSec! * 1000)}
+            </span>
+          </div>
+        ) : (
+          <div className="hud-plate game-moves" aria-label={`Осталось ходов: ${hud?.movesLeft ?? playLevel.moves}`}>
+            <span className="text-[11px] font-black uppercase opacity-70">Ходы</span>
+            <span className={`game-moves-count ${hud && hud.movesLeft <= 5 ? "text-candy-2" : "text-gold-2"}`}>
+              {hud?.movesLeft ?? playLevel.moves}
+            </span>
+          </div>
+        )}
         <div className="hud-plate game-objectives">
           <div className="flex min-w-0 items-center justify-between gap-2">
             <span className="text-[11px] font-black uppercase opacity-70">Цели</span>
@@ -306,7 +335,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
         )}
       </div>
 
-      {phase === "play" && <BoosterBar armed={armed} onArm={arm} onBuy={buy} />}
+      {phase === "play" && <BoosterBar armed={armed} onArm={arm} onBuy={buy} timed={timed} />}
 
       {phase === "pre" && (
         <StartSheet
@@ -347,7 +376,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
           toRescue={toRescue}
           onContinue={() => {
             // Монеты берём только если есть что продолжать: без живого холста
-            // addMoves — пустой вызов, и игрок заплатил бы за ничего.
+            // addMoves/addTime — пустой вызов, и игрок заплатил бы за ничего.
             const live = board.current;
             if (!live || lock.current) return;
             lock.current = true;
@@ -357,7 +386,8 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
               price: { coins: CONTINUE_COST },
               id: "continue",
             });
-            live.addMoves(5);
+            if (timed) live.addTime(CONTINUE_TIME_MS);
+            else live.addMoves(5);
             setPhase("play");
           }}
           onReplay={() => restart(level, [])}
@@ -366,7 +396,11 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
       )}
       {askExit && (
         <Sheet title="Выйти из уровня?" onClose={() => setAskExit(false)}>
-          <p className="mb-4 text-center text-[14px] opacity-80">Энергия и предбоевые бустеры уже списаны, но забег сохранится — с карты можно продолжить с того же места.</p>
+          <p className="mb-4 text-center text-[14px] opacity-80">
+            {timed
+              ? "Энергия и предбоевые бустеры уже списаны, а уровень «на время» не сохраняется — с карты можно попробовать заново."
+              : "Энергия и предбоевые бустеры уже списаны, но забег сохранится — с карты можно продолжить с того же места."}
+          </p>
           <div className="flex flex-col gap-2">
             <button className="btn btn-gold" onClick={() => setAskExit(false)}>
               Остаться

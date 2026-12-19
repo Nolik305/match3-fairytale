@@ -9,6 +9,8 @@ export interface BoardHandle {
   setBooster: (kind: BoosterKind) => void;
   cancelBooster: () => void;
   addMoves: (n: number) => void;
+  /** Докупка времени на уровне «на время»: те же 30 секунд, что и кнопка продолжения. */
+  addTime: (ms: number) => void;
   snapshot: () => ResumeSnapshot | null;
 }
 
@@ -104,6 +106,7 @@ export function GameCanvas({
         setBooster: (kind) => scene?.setBooster(kind),
         cancelBooster: () => scene?.cancelBooster(),
         addMoves: (n) => scene?.addMoves(n),
+        addTime: (ms) => scene?.addTime(ms),
         snapshot: () => scene?.snapshot() ?? null,
       };
       // Phaser кеширует прямоугольник канваса на старте, а в этот момент вёрстка ещё

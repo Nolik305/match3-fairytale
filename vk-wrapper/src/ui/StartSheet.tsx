@@ -8,6 +8,7 @@ import { useMeta } from "../meta/useMeta";
 import { showRewarded } from "../platform/vk";
 import { ObjectiveIcon } from "./Sprite";
 import { Sheet } from "./Sheet";
+import { formatClock } from "./clock";
 
 const PRE: { special: SpecialKind; stock: string; label: string; texture: string }[] = [
   { special: "rocketH", stock: "preRocket", label: "Ракета", texture: "sp_rocket_h" },
@@ -41,6 +42,7 @@ export function StartSheet({
   const [picked, setPicked] = useState<string[]>([]);
   const views = objectiveProgress(createRun(level, { seed: 1 }));
   const [, two, three] = starThresholds(level);
+  const timed = level.timeSec !== undefined;
   const noEnergy = state.energy <= 0;
 
   const toggle = (stock: string): void => {
@@ -71,15 +73,17 @@ export function StartSheet({
       </div>
       <div className="mb-3 grid min-w-0 grid-cols-3 gap-2 text-center text-[clamp(9px,2.5vw,11px)] font-black [overflow-wrap:anywhere]">
         <div className="card min-w-0 px-[clamp(3px,1.2vw,7px)] py-2">
-          <div className="whitespace-nowrap opacity-70">Ходов</div>
-          <div className="text-[clamp(16px,5vw,20px)] text-gold-2">{level.moves}</div>
+          <div className="whitespace-nowrap opacity-70">{timed ? "Время" : "Ходов"}</div>
+          <div className="text-[clamp(16px,5vw,20px)] text-gold-2">
+            {timed ? formatClock(level.timeSec! * 1000) : level.moves}
+          </div>
         </div>
         <div className="card min-w-0 px-[clamp(3px,1.2vw,7px)] py-2">
-          <div className="whitespace-nowrap opacity-70">Ходов на ★★</div>
+          <div className="whitespace-nowrap opacity-70">{timed ? "Секунд на ★★" : "Ходов на ★★"}</div>
           <div className="text-[clamp(15px,4.6vw,19px)] text-gold-2">≤ {two}</div>
         </div>
         <div className="card min-w-0 px-[clamp(3px,1.2vw,7px)] py-2">
-          <div className="whitespace-nowrap opacity-70">Ходов на ★★★</div>
+          <div className="whitespace-nowrap opacity-70">{timed ? "Секунд на ★★★" : "Ходов на ★★★"}</div>
           <div className="text-[clamp(15px,4.6vw,19px)] text-gold-2">≤ {three}</div>
         </div>
       </div>
@@ -120,10 +124,12 @@ export function StartSheet({
       ) : rescue ? (
         <div className="space-y-2">
           <p className="rounded-2xl bg-gold/15 p-3 text-center text-[14px] leading-snug text-gold-2">
-            Включилась защита автора: ходов {level.moves + RESCUE_MOVES} вместо {level.moves}, сердце не тратится.
+            {timed
+              ? "Включилась защита автора: на уровень «на время» прибавится 30 секунд, сердце не тратится."
+              : `Включилась защита автора: ходов ${level.moves + RESCUE_MOVES} вместо ${level.moves}, сердце не тратится.`}
           </p>
           <button className="btn btn-gold btn-lg btn-ready w-full" onClick={play}>
-            Играть · +{RESCUE_MOVES} ходов
+            {timed ? "Играть · +30 секунд" : `Играть · +${RESCUE_MOVES} ходов`}
           </button>
         </div>
       ) : noEnergy ? (

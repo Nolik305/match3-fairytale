@@ -192,16 +192,19 @@ export function LoseSheet({
   // «Заново» — это новая попытка, а значит сердце; жетон защиты платит вместо него.
   const canReplay = state.energy > 0 || rescued;
   const byCandle = lostBy === "candle";
+  const byTime = lostBy === "time";
   return (
-    <Sheet title={byCandle ? "Свеча догорела" : "Ходы кончились"} tone="candy" onClose={onHome}>
+    <Sheet title={byCandle ? "Свеча догорела" : byTime ? "Время вышло" : "Ходы кончились"} tone="candy" onClose={onHome}>
       <p className="mb-4 text-center text-[15px] opacity-85">
         {byCandle
           ? "Фитиль догорел — и сказка кончилась бы раньше времени. Возьми пять ходов: свеча разгорится заново, и её можно будет потушить."
-          : "Чуть-чуть не хватило. Возьми пять ходов поверх — и добей цель."}
+          : byTime
+            ? "Песок из часовой башни просыпался быстрее, чем собирались очки. Возьми тридцать секунд сверху — и добей цель."
+            : "Чуть-чуть не хватило. Возьми пять ходов поверх — и добей цель."}
       </p>
       <div className="flex flex-col gap-2">
         <button className="btn btn-gold btn-lg" disabled={state.coins < movesCost} onClick={onContinue}>
-          {byCandle ? "+5 ходов, свеча заново" : "+5 ходов"} · {movesCost} монет
+          {byCandle ? "+5 ходов, свеча заново" : byTime ? "+30 секунд" : "+5 ходов"} · {movesCost} монет
         </button>
         <div className="flex gap-2">
           <button
@@ -235,7 +238,7 @@ export function LoseSheet({
       </div>
       {rescued ? (
         <p className="mt-3 rounded-2xl bg-gold/15 p-3 text-center text-[13px] leading-snug text-gold-2">
-          <Icon kind="shield" px={16} /> Включилась защита автора: следующая попытка бесплатно и с +{RESCUE_MOVES} ходами.
+          <Icon kind="shield" px={16} /> Включилась защита автора: следующая попытка бесплатно и {byTime ? "с +30 секундами" : `с +${RESCUE_MOVES} ходами`}.
         </p>
       ) : toRescue > 0 && toRescue < 3 ? (
         <p className="mt-3 text-center text-[12px] opacity-60">

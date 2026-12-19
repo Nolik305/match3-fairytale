@@ -1316,9 +1316,11 @@ describe("звёзды за экономию ходов", () => {
 
   it("пороги всей кампании упорядочены и влезают в бюджет", () => {
     for (const level of LEVELS) {
+      // У уровней «на время» бюджет — секунды, а не ходы.
+      const budget = level.timeSec ?? level.moves;
       const [, two, three] = starThresholds(level);
       expect(three, `уровень ${level.id}: три звезды не должны стоить дороже двух`).toBeLessThanOrEqual(two);
-      expect(two, `уровень ${level.id}: две звезды требуют весь бюджет`).toBeLessThan(level.moves);
+      expect(two, `уровень ${level.id}: две звезды требуют весь бюджет`).toBeLessThan(budget);
       expect(three, `уровень ${level.id}: три звезды достаются любому`).toBeGreaterThan(0);
     }
   });

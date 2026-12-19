@@ -14,7 +14,7 @@ import {
   makeItemCell,
   type MatchGroup,
 } from "./board";
-import { BLOCKERS_NEED_BLAST, DEFAULT_CANDLE_BURN, ITEMS, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, cascadeMultiplier } from "./constants";
+import { BLOCKERS_NEED_BLAST, DEFAULT_CANDLE_BURN, ITEMS, SCORE, STAR_THREE_MULT, STAR_TWO_MULT, TIME_STAR_THREE_MULT, TIME_STAR_TWO_MULT, cascadeMultiplier } from "./constants";
 import { mulberry32, shuffled } from "./rng";
 import { blastOf, comboOf, prismTarget, shapeForGroup, specialAnchor, type ComboResult } from "./specials";
 import type {
@@ -42,10 +42,14 @@ export interface RunOptions {
 
 export function createRun(level: LevelDef, opts: RunOptions = {}): RunState {
   const rng = mulberry32(opts.seed ?? ((Date.now() ^ (level.id * 2654435761)) >>> 0));
+  const timed = level.timeSec !== undefined;
   const state: RunState = {
     level,
     board: createBoard(level, rng),
-    movesLeft: level.moves,
+    // На уровнях «на время» бюджет — секунды, а не ходы: бесконечный запас не
+    // даёт движку похоронить забег по ходам, а тик времени ведёт сцена.
+    movesLeft: timed ? Number.POSITIVE_INFINITY : level.moves,
+    timeLeftMs: timed ? level.timeSec! * 1000 : undefined,
     score: 0,
     cascade: 0,
     objectives: level.objectives.map((o) => ({ objective: o, done: 0 })),
@@ -680,8 +684,12 @@ export function objectivesDone(state: RunState): boolean {
   );
 }
 
-/** Бюджет ходов на оценку: [минимум, порог двух звёзд, порог трёх]. */
+/** Бюджет на оценку: [минимум, порог двух звёзд, порог трёх]. На уровнях «на время» бюджет — секунды. */
 export function starThresholds(level: LevelDef): [number, number, number] {
+  if (level.timeSec !== undefined) {
+    const two = level.stars?.two ?? Math.round(level.timeSec * TIME_STAR_TWO_MULT);
+    return [0, two, level.stars?.three ?? Math.round(level.timeSec * TIME_STAR_THREE_MULT)];
+  }
   const two = level.stars?.two ?? Math.round(level.moves * STAR_TWO_MULT);
   return [0, two, level.stars?.three ?? Math.round(level.moves * STAR_THREE_MULT)];
 }
@@ -690,11 +698,14 @@ export function starThresholds(level: LevelDef): [number, number, number] {
  * Звёзды — за экономию ходов, как обещает плашка уровня («★★ если ≤ 80 % бюджета»).
  * Раньше эти же числа сравнивались со счётом: порог в 24 очка против реальных
  * двадцати тысяч означал, что три звезды получал любой победитель, а сундуки
- * карты открывались сами собой.
+ * карты открывались сами собой. На уровнях «на время» та же логика считает
+ * потраченные секунды.
  */
 function finalizeStars(state: RunState): number {
   const [, two, three] = starThresholds(state.level);
-  const spent = state.level.moves - state.movesLeft;
+  const spent = state.level.timeSec !== undefined
+    ? state.level.timeSec - Math.round((state.timeLeftMs ?? 0) / 1000)
+    : state.level.moves - state.movesLeft;
   if (spent <= three) return 3;
   if (spent <= two) return 2;
   return 1;
@@ -710,7 +721,13 @@ function settle(state: RunState): void {
   }
   // Сгоревшая свеча стоит уровня даже при полном запасе ходов — и любая из них:
   // «дожимай цель, пока фитиль не кончился» иначе превращается в свободную игру.
-  const by: LoseReason | null = anyBurntCandle(state) ? "candle" : state.movesLeft <= 0 ? "moves" : null;
+  const by: LoseReason | null = anyBurntCandle(state)
+    ? "candle"
+    : (state.timeLeftMs ?? Number.POSITIVE_INFINITY) <= 0
+      ? "time"
+      : state.movesLeft <= 0
+        ? "moves"
+        : null;
   if (!by) return;
   state.status = "lost";
   state.lostBy = by;
@@ -920,6 +937,28 @@ export function useBooster(state: RunState, kind: BoosterKind, pos: Pos, second?
 /** Плюснуть ходов, не поднимая забег: овертайм в 5 ходов бустером. */
 export function giveMoves(state: RunState, n: number): void {
   state.movesLeft += n;
+}
+
+/**
+ * Тик реального времени для уровня «на время». Сцена вызывает его, пока поле
+ * свободно (во время анимаций каскадов часы стоят — так честнее игрока).
+ * Когда время вышло, settle сам переведёт забег в «lost» с причиной «time».
+ */
+export function tickTime(state: RunState, dtMs: number): void {
+  if (state.level.timeSec === undefined || state.status !== "playing") return;
+  state.timeLeftMs = Math.max(0, (state.timeLeftMs ?? 0) - dtMs);
+  if (state.timeLeftMs <= 0) settle(state);
+}
+
+/** Плюснуть время: овертайм на уровнях «на время» и продолжение проигранного забега. */
+export function addTime(state: RunState, ms: number): void {
+  if (state.level.timeSec === undefined) return;
+  state.timeLeftMs = (state.timeLeftMs ?? 0) + ms;
+  if (state.status === "lost" && state.lostBy === "time") {
+    state.status = "playing";
+    state.lostBy = undefined;
+    state.stars = 0;
+  }
 }
 
 /**

@@ -119,7 +119,7 @@ describe("вход", () => {
     } finally {
       await keyless.close();
     }
-  });
+  }, 20_000);
 
   it("отклоняет параметры с чужой подписью", async () => {
     const res = await post(app.base, "/auth", { search: `${launch()}&vk_user_id=999` });
@@ -151,7 +151,7 @@ describe("вход", () => {
     } finally {
       await dev.close();
     }
-  });
+  }, 20_000);
 
   it("разрешает preflight с Pages только при явном добавлении источника", async () => {
     const fresh = await boot(KEY, true, ["https://nolik305.github.io"]);

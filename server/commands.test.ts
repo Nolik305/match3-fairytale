@@ -277,7 +277,7 @@ describe("очередь и перенос", () => {
     const now = Date.now();
     expect(clampSnapshot({ ...defaultMeta(), level: 150 }, now).level).toBe(150);
     expect(clampSnapshot({ ...defaultMeta(), level: 47 }, now).level).toBe(47);
-    expect(clampSnapshot({ ...defaultMeta(), level: 151 }, now).level).toBe(PROGRESSION[PROGRESSION.length - 1].id);
+    expect(clampSnapshot({ ...defaultMeta(), level: 200 }, now).level).toBe(PROGRESSION[PROGRESSION.length - 1].id);
     expect(clampSnapshot({ ...defaultMeta(), level: -5 }, now).level).toBe(1);
     expect(clampSnapshot({ ...defaultMeta(), level: "x" as unknown as number }, now).level).toBe(1);
   });

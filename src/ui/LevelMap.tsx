@@ -315,6 +315,8 @@ function ChapterSegment({
         const done = (stars[level.id] ?? 0) > 0;
         const isCurrent = level.id === current && isOpen;
         const isLast = i === levels.length - 1;
+        const timed = level.timeSec !== undefined;
+        const timedNote = timed ? ` На время: ${level.timeSec} секунд.` : "";
         const finishLabel = chapter === CHAPTERS[CHAPTERS.length - 1].id ? "Финал" : "Переход этапа";
         const { left, top: nodeTop } = pos(i);
         return (
@@ -324,8 +326,8 @@ function ChapterSegment({
             style={{ left: `${left}%`, top: `calc(${nodeTop}px + ${topInset})` }}
             disabled={!isOpen}
             onClick={() => onPlay(level)}
-            title={isOpen ? `Уровень ${number}: ${level.name}` : `Уровень ${number}: пройди предыдущий уровень`}
-            aria-label={`Уровень ${number}: ${level.name}, ${!isOpen ? "закрыт" : isCurrent ? "текущий" : done ? `пройден, ${stars[level.id]} звёзд` : "доступен"}${isLast ? `, ${finishLabel.toLowerCase()}` : ""}`}
+            title={isOpen ? `Уровень ${number}: ${level.name}.${timedNote}` : `Уровень ${number}: пройди предыдущий уровень`}
+            aria-label={`Уровень ${number}: ${level.name}, ${!isOpen ? "закрыт" : isCurrent ? "текущий" : done ? `пройден, ${stars[level.id]} звёзд` : "доступен"}${isLast ? `, ${finishLabel.toLowerCase()}` : ""}${timed ? ", уровень на время" : ""}`}
             aria-current={isCurrent ? "step" : undefined}
           >
             <span>{number}</span>

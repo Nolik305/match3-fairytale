@@ -132,6 +132,13 @@ export function cascadeMultiplier(cascade: number): number {
 export const STAR_TWO_MULT = 0.8;
 export const STAR_THREE_MULT = 0.64;
 
+/**
+ * На уровнях «на время» звёзды считаются так же — от потраченной доли бюджета,
+ * только бюджет это секунды: две звезды — уложиться в 75 % времени, три — в 50 %.
+ */
+export const TIME_STAR_TWO_MULT = 0.75;
+export const TIME_STAR_THREE_MULT = 0.5;
+
 export const COMBO_TITLES = [
   "",
   "Хорошо!",

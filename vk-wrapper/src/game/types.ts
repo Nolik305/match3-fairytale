@@ -52,6 +52,8 @@ export interface LevelDef {
   rows: number;
   cols: number;
   moves: number;
+  /** Уровень на время: ходы бесконечны, но нужно успеть набрать очки за timeSec секунд. */
+  timeSec?: number;
   kinds: TileKind[];
   objectives: Objective[];
   blockers?: { kind: BlockerKind; cells: [number, number][]; layers?: number; timer?: number }[];
@@ -83,8 +85,8 @@ export type GameEvent =
   | { t: "win" }
   | { t: "lose"; reason: LoseReason };
 
-/** Поражение наступает либо от хода, либо от свечи: лист итога обязан объяснить почему. */
-export type LoseReason = "moves" | "candle";
+/** Поражение наступает либо от хода, либо от свечи, либо от конца времени: лист итога обязан объяснить почему. */
+export type LoseReason = "moves" | "candle" | "time";
 
 export type BoosterKind = "hammer" | "swap" | "shuffle" | "moves" | "preRocket" | "preBomb" | "prePrism";
 
@@ -92,6 +94,8 @@ export interface RunState {
   level: LevelDef;
   board: Board;
   movesLeft: number;
+  /** Остаток времени на уровнях «на время»; у обычных уровней поля нет. */
+  timeLeftMs?: number;
   score: number;
   cascade: number;
   objectives: ObjectiveState[];
