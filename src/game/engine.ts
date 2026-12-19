@@ -961,7 +961,7 @@ export function addTime(state: RunState, ms: number): void {
   }
 }
 
-const FINALE_POOL: SpecialKind[] = ["rocketH", "rocketV", "bomb"];
+const FINALE_POOL: SpecialKind[] = ["rocketH", "rocketV", "bomb", "prism"];
 
 /**
  * Финальный залп: победный остаток бюджета превращается в случайные спецфишки,

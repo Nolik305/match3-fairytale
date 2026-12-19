@@ -895,17 +895,17 @@ describe("финальный залп", () => {
     expect(finaleBlast(run)).toBe(15);
   });
 
-  it("на уровнях «на время» одна фишка за каждые пять остаточных секунд", () => {
+  it("на уровнях «на время» одна фишка за каждые три остаточные секунды", () => {
     const run = wonRun({ moves: 1, timeSec: 60 });
     run.timeLeftMs = 23_000;
-    expect(finaleBlast(run)).toBe(4);
+    expect(finaleBlast(run)).toBe(7);
   });
 
   it("нулевой остаток залпа не даёт", () => {
     const spent = wonRun({ moves: 1 });
     expect(finaleBlast(spent)).toBe(0);
     const late = wonRun({ moves: 1, timeSec: 60 });
-    late.timeLeftMs = 3_000;
+    late.timeLeftMs = 2_000;
     expect(finaleBlast(late)).toBe(0);
   });
 });

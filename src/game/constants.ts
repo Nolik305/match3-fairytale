@@ -144,7 +144,7 @@ export const TIME_STAR_THREE_MULT = 0.5;
  * спецфишками. На уровнях «на время» одна фишка приходит за каждые
  * FINALE_SEC_PER_SPECIAL остаточных секунд; потолок — FINALE_MAX_SPECIALS.
  */
-export const FINALE_SEC_PER_SPECIAL = 5;
+export const FINALE_SEC_PER_SPECIAL = 3;
 export const FINALE_MAX_SPECIALS = 15;
 
 export const COMBO_TITLES = [
