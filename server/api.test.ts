@@ -23,7 +23,7 @@ interface Booted {
 }
 
 /** Поднять сервис на свободном порту с своей базой: тесты не зависят друг от друга. */
-async function boot(secureKey = KEY, trustProxy = false, extraOrigins: string[] = []): Promise<Booted> {
+async function boot(secureKey = KEY, trustProxy = false, extraOrigins: string[] = [], allowLocal = false): Promise<Booted> {
   const dir = mkdtempSync(join(tmpdir(), "skaz-sync-"));
   const store = openStore(join(dir, "saves.sqlite"));
   const handle = createServerApp(
@@ -37,6 +37,7 @@ async function boot(secureKey = KEY, trustProxy = false, extraOrigins: string[] 
       sessionTtlMs: 3_600_000,
       maxAgeMs: 3_600_000,
       extraOrigins,
+      allowLocal,
       trustProxy,
     },
     store,
@@ -137,6 +138,19 @@ describe("вход", () => {
   it("чужой источник не проходит", async () => {
     const res = await fetch(`${app.base}/healthz`, { headers: { origin: "https://chuzhoy.example" } });
     expect(res.status).toBe(403);
+  });
+
+  it("localhost проходит только с флагом ALLOW_LOCAL_ORIGINS", async () => {
+    const denied = await fetch(`${app.base}/healthz`, { headers: { origin: "http://localhost:5173" } });
+    expect(denied.status).toBe(403);
+
+    const dev = await boot(KEY, false, [], true);
+    try {
+      const allowed = await fetch(`${dev.base}/healthz`, { headers: { origin: "http://localhost:5173" } });
+      expect(allowed.status).toBe(200);
+    } finally {
+      await dev.close();
+    }
   });
 
   it("разрешает preflight с Pages только при явном добавлении источника", async () => {

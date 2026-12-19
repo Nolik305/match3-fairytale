@@ -39,6 +39,8 @@ interface Config {
   sessionTtlMs: number;
   maxAgeMs: number;
   extraOrigins: string[];
+  /** Локальные отладочные источники (localhost/127.0.0.1): только если явно включено в .env. */
+  allowLocal: boolean;
   /** Сервис стоит за прокси: адрес игрока берётся из X-Forwarded-For, а не из сокета. */
   trustProxy: boolean;
 }
@@ -72,12 +74,13 @@ function loadConfig(): Config {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
+    allowLocal: /^(1|true|да)$/i.test(pick("ALLOW_LOCAL_ORIGINS")),
     trustProxy: /^(1|true|да)$/i.test(pick("TRUST_PROXY")),
   };
 }
 
-/** Разрешённый источник: локальная отладка, домены VK и явный список из .env. */
-function originAllowed(origin: string, extra: string[]): boolean {
+/** Разрешённый источник: домены VK, явный список из .env и localhost при ALLOW_LOCAL_ORIGINS. */
+function originAllowed(origin: string, extra: string[], allowLocal: boolean): boolean {
   if (extra.includes(origin)) return true;
   let host: string;
   try {
@@ -85,7 +88,7 @@ function originAllowed(origin: string, extra: string[]): boolean {
   } catch {
     return false;
   }
-  if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return true;
+  if (allowLocal && (host === "localhost" || host === "127.0.0.1" || host === "[::1]")) return true;
   return (
     host === "vk.com" || host === "vk.ru" || host === "vk-apps.ru" ||
     host.endsWith(".vk.com") || host.endsWith(".vk.ru") || host.endsWith(".vk-apps.ru")
@@ -176,7 +179,7 @@ export function createServerApp(cfg: Config, store: Store) {
     const now = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
     const origin = req.headers.origin ?? "";
-    if (origin && !originAllowed(origin, cfg.extraOrigins)) {
+    if (origin && !originAllowed(origin, cfg.extraOrigins, cfg.allowLocal)) {
       send(res, 403, { error: "чужой источник" });
       return;
     }
