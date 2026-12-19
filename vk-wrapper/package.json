@@ -1,0 +1,37 @@
+{
+  "name": "skaz-vk-wrapper",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Отдельная обёртка мини-приложения VK на основе официального шаблона",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "vite --host 127.0.0.1 --port 5185 --strictPort",
+    "dev": "npm run start",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5185 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vkontakte/vk-bridge": "3.1.0",
+    "@vkontakte/vk-bridge-react": "2.0.1",
+    "@vkontakte/vkui": "8.6.0",
+    "phaser": "^4.3.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0",
+    "vitest": "^4.0.0"
+  }
+}
