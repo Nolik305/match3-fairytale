@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { AppConfig } from "./AppConfig";
 import { initVK } from "./platform/vk";
 import "./styles/theme.css";
+import "./app-overrides.css";
 
 // Мост поднимается до рендера: настройки контейнера (свайп-назад, статус-бар)
 // должны вступить раньше, чем React начнёт монтировать карту.

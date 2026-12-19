@@ -1,0 +1,9 @@
+/* Обёртка VK наводит стили VKUI: AppRoot подменяет шрифт и цвет всей вложенной
+   игре на системные. Игра рисуется своими гарнитурами (Nunito/Manrope/Unbounded),
+   поэтому возвращаем наследование от body — иначе текст на ПК выглядит шире и
+   чужим, чем в опубликованной версии. Подключается после theme.css, чтобы
+   перебить селектор vkuiAppRootStyleContainer__host. */
+.vkuiAppRootStyleContainer__host {
+  font-family: inherit;
+  color: inherit;
+}
