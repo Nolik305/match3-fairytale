@@ -10,7 +10,7 @@ import { pickWheelIndex, wheelPrizes, WHEEL_SPIN_GEMS } from "../src/meta/events
 import { dayIndex, defaultMeta, type MetaState } from "../src/meta/save";
 
 /**
- * Сервис серверных сейвов. VK Hosting отдаёт только статику, поэтому бэкенд живёт
+ * Сервис серверных сейвов. GitHub Pages отдаёт только статику, поэтому бэкенд живёт
  * отдельно: свой домен, свой HTTPS, своя база. Наружу — шесть маршрутов: вход по
  * подписи параметров запуска, чтение сейва, первичный перенос локального сейва,
  * прогон очереди действий, сектор колеса и сброс по подтверждению игрока.
@@ -272,7 +272,18 @@ export function createServerApp(cfg: Config, store: Store) {
           send(res, 409, { error: "сейв на сервере уже есть", rev: existing.rev, save: existing.save });
           return;
         }
-        const { rev } = store.migrate(userId, clampSnapshot(raw, now), now);
+        store.db.exec("BEGIN IMMEDIATE");
+        let rev: number;
+        try {
+          rev = store.migrate(userId, clampSnapshot(raw, now), now).rev;
+          for (const nid of Array.isArray(body.nids) ? body.nids : []) {
+            if (typeof nid === "string" && nid) store.noteNid(userId, nid.slice(0, 64), now);
+          }
+          store.db.exec("COMMIT");
+        } catch (e) {
+          store.db.exec("ROLLBACK");
+          throw e;
+        }
         log(`перенос игрок ${userId} rev=${rev}`);
         send(res, 200, { rev, save: store.read(userId, now)?.save ?? null });
         return;
@@ -327,10 +338,18 @@ export function createServerApp(cfg: Config, store: Store) {
           return;
         }
         const items = (Array.isArray(body.actions) ? body.actions : []) as QueuedAction[];
-        const result = applyActions(player.save, items, syncCtx(userId, now), player.rev);
-        if (result.applied || result.rejected.length) {
-          store.write(userId, result.state, result.rev, now);
-          if (result.rejected.length) log(`игрок ${userId} отклонено ${result.rejected.length}: ${result.rejected[0].reason}`);
+        store.db.exec("BEGIN IMMEDIATE");
+        let result: ReturnType<typeof applyActions>;
+        try {
+          result = applyActions(player.save, items, syncCtx(userId, now), player.rev);
+          if (result.applied || result.rejected.length) {
+            store.write(userId, result.state, result.rev, now);
+            if (result.rejected.length) log(`игрок ${userId} отклонено ${result.rejected.length}: ${result.rejected[0].reason}`);
+          }
+          store.db.exec("COMMIT");
+        } catch (e) {
+          store.db.exec("ROLLBACK");
+          throw e;
         }
         send(res, 200, {
           rev: result.rev,

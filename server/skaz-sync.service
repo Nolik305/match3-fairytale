@@ -6,7 +6,7 @@ After=network.target
 Type=simple
 DynamicUser=yes
 WorkingDirectory=/opt/skaz-sync
-ExecStart=/usr/bin/node /opt/skaz-sync/server/index.mjs
+ExecStart=/usr/local/bin/node /opt/skaz-sync/server/index.mjs
 Environment=NODE_ENV=production
 Environment=PORT=8787
 Environment=SYNC_DB=/var/lib/skaz-sync/saves.sqlite

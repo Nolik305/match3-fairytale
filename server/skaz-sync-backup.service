@@ -1,0 +1,14 @@
+[Unit]
+Description=Резервная копия сохранений «Сказочных кристаллов»
+Requires=skaz-sync.service
+After=skaz-sync.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -ec 'file="/var/backups/skaz-sync/saves-$(date -u +%%F-%%H%%M%%S).sqlite"; sqlite3 /var/lib/skaz-sync/saves.sqlite ".backup $file"; test "$(sqlite3 "$file" "PRAGMA integrity_check;")" = ok; find /var/backups/skaz-sync -maxdepth 1 -type f -name "saves-*.sqlite" -mtime +14 -delete'
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/backups/skaz-sync

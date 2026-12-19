@@ -1,0 +1,10 @@
+[Unit]
+Description=Ежедневное резервирование сохранений «Сказочных кристаллов»
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+RandomizedDelaySec=300
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

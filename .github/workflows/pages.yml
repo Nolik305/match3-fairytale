@@ -22,7 +22,7 @@ jobs:
     # (syncEnabled() без VITE_SYNC_URL всегда false). Секретом не прячем — URL и
     # так виден в каждом ответе клиента.
     env:
-      VITE_SYNC_URL: https://skaz-sync.195.208.93.20.nip.io
+      VITE_SYNC_URL: https://skaz-sync.168.113.171.28.nip.io
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -1,6 +1,6 @@
 import { launchSearch } from "../platform/vk";
 import type { WheelPrize } from "./events";
-import type { MetaAction, MetaState } from "./save";
+import { reduce, type MetaAction, type MetaState } from "./save";
 
 /**
  * Синхронизация сейва с сервером. Локальный `localStorage` остаётся кэшем и
@@ -14,9 +14,9 @@ import type { MetaAction, MetaState } from "./save";
  */
 
 const QUEUE_KEY = "skaz-kristally:queue:v1";
-/** Очередь не длиннее предела батча на сервере: иначе часть действий потерялась бы молча. */
-const QUEUE_MAX = 200;
+const BATCH_MAX = 200;
 const FLUSH_DELAY = 1500;
+const RETRY_DELAY = 5000;
 
 export type SyncPhase = "off" | "auth" | "online" | "offline" | "error";
 
@@ -52,6 +52,8 @@ let phase: SyncPhase = "off";
 let error: string | null = null;
 let queue: Queued[] = readQueue();
 let flushing = false;
+let initialized = false;
+let authorizing = false;
 let timer: number | undefined;
 const listeners = new Set<(s: SyncStatus) => void>();
 
@@ -107,6 +109,17 @@ function setPhase(next: SyncPhase, err: string | null = null): void {
   emit();
 }
 
+function schedule(delay = FLUSH_DELAY): void {
+  if (phase === "off" || phase === "error") return;
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => void (initialized && token ? push() : reauth()), delay);
+}
+
+function adoptRemote(save: MetaState): void {
+  const now = Date.now();
+  hooks?.adopt(queue.reduce((state, item) => reduce(state, item.action, now), save));
+}
+
 async function post(path: string, body: unknown, keepalive = false): Promise<Response> {
   return fetch(`${apiBase()}${path}`, {
     method: "POST",
@@ -116,30 +129,34 @@ async function post(path: string, body: unknown, keepalive = false): Promise<Res
   });
 }
 
-/** Отправить очередь целиком. Успех означает: серверное состояние включает её всё. */
 async function push(keepalive = false): Promise<void> {
-  if (!token || !queue.length || flushing) return;
+  if (!initialized || !token || !queue.length || flushing) return;
   flushing = true;
+  const sent = queue.slice(0, BATCH_MAX);
   try {
-    const res = await post("/actions", { actions: queue }, keepalive);
+    const res = await post("/actions", { actions: sent }, keepalive);
     if (res.status === 401) {
       token = "";
+      initialized = false;
       setPhase("auth");
-      void reauth();
+      if (authorizing) schedule(0);
+      else void reauth();
       return;
     }
     if (!res.ok) throw new Error(`сервис сейвов ответил ${res.status}`);
     const data = (await res.json()) as { rev?: number; save?: MetaState; rejected?: { nid: string; reason: string }[] };
     rev = typeof data.rev === "number" ? data.rev : rev;
-    if (data.rejected?.length) error = `часть действий не принята: ${data.rejected[0].reason}`;
-    if (data.save) hooks?.adopt(data.save);
-    queue = [];
+    const sentIds = new Set(sent.map((item) => item.nid));
+    queue = queue.filter((item) => !sentIds.has(item.nid));
     writeQueue();
-    setPhase("online", error);
+    if (data.save) adoptRemote(data.save);
+    setPhase("online", data.rejected?.length ? `часть действий не принята: ${data.rejected[0].reason}` : null);
   } catch (e) {
     setPhase("offline", (e as Error).message);
   } finally {
     flushing = false;
+    if (phase === "offline") schedule(RETRY_DELAY);
+    else if (phase === "online" && queue.length) schedule(0);
   }
 }
 
@@ -163,6 +180,9 @@ export async function start(h: SyncHooks): Promise<void> {
     setPhase("off");
     return;
   }
+  window.addEventListener("online", () => {
+    if (phase === "offline" || queue.length) schedule(0);
+  });
   await authorize(search);
 }
 
@@ -177,13 +197,18 @@ async function reauth(): Promise<void> {
 }
 
 async function authorize(search: string): Promise<void> {
+  if (authorizing) return;
+  authorizing = true;
+  initialized = false;
+  token = "";
   setPhase("auth");
   try {
     const res = await post("/auth", { search });
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
-      // 503 — сервис без защитного ключа, 401 — подпись не сошлась: играем локально.
-      setPhase(res.status === 503 ? "off" : "error", body.error ?? `вход не прошёл (${res.status})`);
+      const message = body.error ?? `вход не прошёл (${res.status})`;
+      if (res.status >= 500) throw new Error(message);
+      setPhase("error", message);
       return;
     }
     const data = (await res.json()) as { token?: string; userId?: number; rev?: number; save?: MetaState | null };
@@ -194,29 +219,38 @@ async function authorize(search: string): Promise<void> {
       setPhase("error", "сервис не выдал токен");
       return;
     }
-    if (queue.length) {
-      await push();
-      return;
-    }
     if (data.save) {
-      hooks?.adopt(data.save);
-      setPhase("online");
+      initialized = true;
+      if (queue.length) await push();
+      else {
+        adoptRemote(data.save);
+        setPhase("online");
+      }
       return;
     }
-    // Серверного сейва ещё нет: переносим локальный, это делается один раз.
+    const migratedIds = new Set(queue.map((item) => item.nid));
+    // Снимок уже включает эти действия; nid защищают от повтора при потере ответа.
     const put = await fetch(`${apiBase()}/save`, {
       method: "PUT",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ save: hooks?.local() ?? ({} as MetaState) }),
+      body: JSON.stringify({ save: hooks?.local() ?? ({} as MetaState), nids: [...migratedIds] }),
     });
+    if (!put.ok && put.status !== 409) throw new Error(`перенос сейва не прошёл (${put.status})`);
+    const back = (await put.json()) as { rev?: number; save?: MetaState };
+    rev = typeof back.rev === "number" ? back.rev : rev;
     if (put.ok) {
-      const back = (await put.json()) as { rev?: number; save?: MetaState };
-      rev = typeof back.rev === "number" ? back.rev : rev;
-      if (back.save) hooks?.adopt(back.save);
+      queue = queue.filter((item) => !migratedIds.has(item.nid));
+      writeQueue();
     }
-    setPhase("online");
+    initialized = true;
+    if (back.save) adoptRemote(back.save);
+    if (queue.length) await push();
+    else setPhase("online");
   } catch (e) {
     setPhase("offline", (e as Error).message);
+  } finally {
+    authorizing = false;
+    if (phase === "offline") schedule(RETRY_DELAY);
   }
 }
 
@@ -224,11 +258,9 @@ async function authorize(search: string): Promise<void> {
 export function enqueue(action: MetaAction): void {
   if (phase === "off") return;
   queue.push({ nid: newId(), action });
-  if (queue.length > QUEUE_MAX) queue.splice(0, queue.length - QUEUE_MAX);
   writeQueue();
   emit();
-  window.clearTimeout(timer);
-  timer = window.setTimeout(() => void push(), FLUSH_DELAY);
+  schedule();
 }
 
 /** Записать остаток очереди при уходе страницы: fetch с keepalive доживает запрос. */

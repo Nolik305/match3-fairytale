@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PROGRESSION } from "../src/game/levels";
 import { winReward } from "../src/meta/economy";
 import { WHEEL_SPIN_GEMS, wheelPrizes, type WheelPrize } from "../src/meta/events";
@@ -23,7 +23,7 @@ interface Booted {
 }
 
 /** Поднять сервис на свободном порту с своей базой: тесты не зависят друг от друга. */
-async function boot(secureKey = KEY, trustProxy = false): Promise<Booted> {
+async function boot(secureKey = KEY, trustProxy = false, extraOrigins: string[] = []): Promise<Booted> {
   const dir = mkdtempSync(join(tmpdir(), "skaz-sync-"));
   const store = openStore(join(dir, "saves.sqlite"));
   const handle = createServerApp(
@@ -36,7 +36,7 @@ async function boot(secureKey = KEY, trustProxy = false): Promise<Booted> {
       sessionEphemeral: false,
       sessionTtlMs: 3_600_000,
       maxAgeMs: 3_600_000,
-      extraOrigins: [],
+      extraOrigins,
       trustProxy,
     },
     store,
@@ -139,6 +139,21 @@ describe("вход", () => {
     expect(res.status).toBe(403);
   });
 
+  it("разрешает preflight с Pages только при явном добавлении источника", async () => {
+    const fresh = await boot(KEY, true, ["https://nolik305.github.io"]);
+    try {
+      const res = await fetch(`${fresh.base}/auth`, {
+        method: "OPTIONS",
+        headers: { origin: "https://nolik305.github.io", "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
+      });
+      expect(res.status).toBe(204);
+      expect(res.headers.get("access-control-allow-origin")).toBe("https://nolik305.github.io");
+      expect((await fetch(`${fresh.base}/auth`, { method: "OPTIONS", headers: { origin: "https://other.github.io" } })).status).toBe(403);
+    } finally {
+      await fresh.close();
+    }
+  });
+
   it("без входа не раскрывает даже чужой маршрут", async () => {
     const res = await fetch(`${app.base}/нет-такого`);
     expect(res.status).toBe(401);
@@ -164,6 +179,20 @@ describe("сейв игрока", () => {
     expect(first.status).toBe(200);
     const second = await put({ ...defaultMeta(), coins: 1e9 });
     expect(second.status).toBe(409);
+  });
+
+  it("не применяет повторно действия, уже включённые в перенесённый снимок", async () => {
+    const { token } = await signIn(app.base, 558);
+    const migrated = await fetch(`${app.base}/save`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ save: { ...defaultMeta(), theme: "dark" }, nids: ["imported-theme"] }),
+    });
+    expect(migrated.status).toBe(200);
+    const res = await post(app.base, "/actions", { actions: [{ nid: "imported-theme", action: { t: "settings", patch: { theme: "light" } } }] }, token);
+    expect(await res.json()).toMatchObject({ applied: 0, skipped: 1, rev: 1, save: { theme: "dark" } });
+    const other = await signIn(app.base, 559);
+    expect((await fetch(`${app.base}/save`, { headers: { authorization: `Bearer ${other.token}` } })).status).toBe(404);
   });
 
   it("без токена сейв не читается", async () => {
@@ -228,6 +257,29 @@ describe("сейв игрока", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { save: { coins: number } };
     expect(body.save.coins).toBe(defaultMeta().coins);
+  });
+
+  it("ошибка записи не подтверждает действие и позволяет безопасный повтор", async () => {
+    const fresh = await boot();
+    try {
+      const { token } = await signIn(fresh.base, 556);
+      await fetch(`${fresh.base}/save`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ save: defaultMeta() }),
+      });
+      const actions = [{ nid: "atomic-theme", action: { t: "settings", patch: { theme: "dark" } } }];
+      vi.spyOn(fresh.store, "write").mockImplementationOnce(() => { throw new Error("write interrupted"); });
+      const failed = await post(fresh.base, "/actions", { actions }, token);
+      expect(failed.status).toBe(500);
+      expect(fresh.store.seenNid(556, "atomic-theme")).toBe(false);
+      expect(fresh.store.read(556, Date.now())?.save.theme).toBe("light");
+      const retried = await post(fresh.base, "/actions", { actions }, token);
+      expect(retried.status).toBe(200);
+      expect(await retried.json()).toMatchObject({ applied: 1, rev: 2, save: { theme: "dark" } });
+    } finally {
+      await fresh.close();
+    }
   });
 
   it("действия без перенесённого сейва не принимаются", async () => {
