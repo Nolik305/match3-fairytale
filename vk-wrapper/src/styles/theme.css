@@ -2213,4 +2213,83 @@
     --tone-mint: #3fd0b6;
     --tone-sky: #4cc3ff;
   }
+
+  /* ── Широкие экраны ────────────────────────────────────────────────────
+     Лимит игрового экрана держим в теме, а не утилитой в JSX: утилиты
+     Tailwind живут в слое utilities и перебивали бы любые переопределения. */
+  .game-screen {
+    max-width: 560px;
+  }
+
+  /* ПК: панели и поле растянуты до краёв окна, размеры элементов те же.
+     min-height отсекает альбомные телефоны — для них свои компактные
+     правила выше (max-height: 500px), их трогать нельзя. */
+  @media (min-width: 760px) and (min-height: 501px) {
+    .map-header,
+    .map-nav,
+    .game-screen {
+      max-width: none;
+    }
+
+    /* Плиток пять, значит колонок пять: сетка 1×10 на ≥900px задумана для
+       узких альбомных окон, в высоком десктопном окне она оставляет
+       половину строки пустой. */
+    .map-nav {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+
+  /* Планшеты и крупные телефоны (сенсор): та же растянутая вёрстка, но
+     HUD, плитки и листы увеличены под расстояние до глаз. */
+  @media (pointer: coarse) and (min-width: 760px) and (min-height: 501px) {
+    .map-title {
+      font-size: 28px;
+    }
+
+    .hud-chip {
+      gap: 9px;
+      padding: 6px 14px 6px 6px;
+    }
+
+    .hud-medal {
+      width: 32px;
+      height: 32px;
+    }
+
+    .hud-value {
+      font-size: 18px;
+    }
+
+    .game-header-hearts .hud-value {
+      font-size: 17px;
+    }
+
+    .map-nav .act-float {
+      height: 68px;
+    }
+
+    .map-nav-label {
+      font-size: 14px;
+    }
+
+    .sheet {
+      width: min(560px, 94%);
+    }
+
+    .sheet-header .sheet-title {
+      font-size: 26px;
+    }
+
+    .game-moves-count {
+      font-size: 34px;
+    }
+
+    .game-score {
+      font-size: 14px;
+    }
+
+    .game-goal-count {
+      font-size: 12px;
+    }
+  }
 }

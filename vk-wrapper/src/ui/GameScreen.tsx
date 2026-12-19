@@ -212,7 +212,7 @@ export function GameScreen({ level: initial, onExit }: { level: LevelDef; onExit
   const toRescue = Math.max(0, RESCUE_AT - (state.failLevel === level.id ? state.failStreak : 0));
 
   return (
-    <div className="game-screen mx-auto flex h-dvh w-full max-w-[560px] flex-col overflow-hidden">
+    <div className="game-screen mx-auto flex h-dvh w-full flex-col overflow-hidden">
       <header className="game-header">
         <button className="btn btn-ghost game-back" onClick={() => (phase === "play" ? setAskExit(true) : onExit())} aria-label="Назад на карту">
           ←
